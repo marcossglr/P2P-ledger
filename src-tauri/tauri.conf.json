@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:5173 http://127.0.0.1:5173 data: blob:; connect-src 'self' ipc: ipc://localhost http://ipc.localhost http://localhost:* http://127.0.0.1:* https://p2p.binance.com https://api.binance.com https://api.github.com;"
     }
   },
   "bundle": {

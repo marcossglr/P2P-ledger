@@ -467,13 +467,13 @@ pub fn compute_analytics_from_orders(orders: &[BinanceOrderRecord]) -> Operation
         gross_profit_fiat - total_bank_fees
     };
 
-    // Construir desglose diario cronológico
-    let mut sorted_days: Vec<String> = daily_map.keys().cloned().collect();
+    // Construir desglose diario cronológico evitando clonaciones redundantes de strings
+    let mut sorted_days: Vec<&String> = daily_map.keys().collect();
     sorted_days.sort();
 
-    let mut daily_series = Vec::new();
+    let mut daily_series = Vec::with_capacity(sorted_days.len());
     for d_key in sorted_days {
-        if let Some(d) = daily_map.get(&d_key) {
+        if let Some(d) = daily_map.get(d_key) {
             if d.orders_count == 0 {
                 continue;
             }
@@ -508,7 +508,7 @@ pub fn compute_analytics_from_orders(orders: &[BinanceOrderRecord]) -> Operation
             };
 
             daily_series.push(DailyPerformanceRecord {
-                date: d_key,
+                date: d_key.clone(),
                 orders_count: d.orders_count,
                 buy_fiat: (d.buy_fiat * 100.0).round() / 100.0,
                 buy_usdt: (d.buy_usdt * 10000.0).round() / 10000.0,

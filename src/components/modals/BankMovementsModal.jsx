@@ -17,19 +17,37 @@ export default function BankMovementsModal({
   accounts = [],
   onReassignOrderBank,
 }) {
-  const [selectedBankId, setSelectedBankId] = useState('ALL');
+  if (!isOpen) return null;
+
+  return (
+    <BankMovementsModalContent
+      isOpen={isOpen}
+      onClose={onClose}
+      initialAccountId={initialAccountId}
+      accounts={accounts}
+      onReassignOrderBank={onReassignOrderBank}
+    />
+  );
+}
+
+function BankMovementsModalContent({
+  isOpen,
+  onClose,
+  initialAccountId = null,
+  accounts = [],
+  onReassignOrderBank,
+}) {
+  const [selectedBankId, setSelectedBankId] = useState(() => (initialAccountId ? String(initialAccountId) : 'ALL'));
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [reassigningId, setReassigningId] = useState(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setSelectedBankId(initialAccountId ? String(initialAccountId) : 'ALL');
-      setSearchQuery('');
-      setCurrentPage(1);
-    }
-  }, [isOpen, initialAccountId]);
+    setSelectedBankId(initialAccountId ? String(initialAccountId) : 'ALL');
+    setSearchQuery('');
+    setCurrentPage(1);
+  }, [initialAccountId]);
 
   const activeAccount = useMemo(() => {
     if (selectedBankId === 'ALL') return null;

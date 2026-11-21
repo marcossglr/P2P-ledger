@@ -466,12 +466,15 @@ export function useP2PMarketBoard({
   }, [hasActiveFilters, priceMode, selectedAsset, selectedBank, binancePayMethods, amountFilter, onlyMerchants, fiatCurrency]);
 
   // --- 8. Anuncios devueltos y estadísticas de precios en memoria ---
+  const buyAds = marketData?.buy?.ads;
+  const sellAds = marketData?.sell?.ads;
+
   const filterSideAds = useMemo(() => {
     return {
-      buy: marketData?.buy?.ads || [],
-      sell: marketData?.sell?.ads || [],
+      buy: buyAds || [],
+      sell: sellAds || [],
     };
-  }, [marketData]);
+  }, [buyAds, sellAds]);
 
   const filteredStats = useMemo(() => {
     const calcSide = (ads, side) => {
@@ -604,20 +607,24 @@ export function useP2PMarketBoard({
   // --- 10. Evaluación de frescura de datos en vivo ---
   const [isStale, setIsStale] = useState(false);
   const fetchedAt = marketData?.fetched_at || null;
+  const fetchedAtRef = useRef(fetchedAt);
+  fetchedAtRef.current = fetchedAt;
 
   useEffect(() => {
-    if (!fetchedAt) {
-      setIsStale(false);
-      return;
-    }
     const checkFreshness = () => {
-      const fetchedMs = new Date(fetchedAt).getTime();
+      const currentFetchedAt = fetchedAtRef.current;
+      if (!currentFetchedAt) {
+        setIsStale(false);
+        return;
+      }
+      const fetchedMs = new Date(currentFetchedAt).getTime();
       setIsStale(!isNaN(fetchedMs) && Date.now() - fetchedMs > 45000);
     };
+
     checkFreshness();
     const interval = setInterval(checkFreshness, 5000);
     return () => clearInterval(interval);
-  }, [fetchedAt]);
+  }, []);
 
   return {
     marketData,

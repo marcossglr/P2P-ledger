@@ -1,5 +1,6 @@
 import React, { useState, memo } from 'react';
 import { Megaphone, ChevronDown, Check, Copy } from 'lucide-react';
+import { useSafeTimeout } from '../../hooks/useSafeTimeout';
 
 function MyAdsSection({
   ads = [],
@@ -14,6 +15,7 @@ function MyAdsSection({
   });
 
   const [copiedAdPriceId, setCopiedAdPriceId] = useState(null);
+  const { setSafeTimeout } = useSafeTimeout();
 
   const toggleAdsExpanded = () => {
     setIsAdsExpanded((prev) => {
@@ -28,7 +30,7 @@ function MyAdsSection({
     if (priceVal == null) return;
     navigator.clipboard?.writeText(Number(priceVal).toFixed(2))?.catch(() => {});
     setCopiedAdPriceId(advNo);
-    setTimeout(() => setCopiedAdPriceId(null), 1800);
+    setSafeTimeout('copy_ad', () => setCopiedAdPriceId(null), 1800);
   };
 
   const activeAdsCount = ads.filter((a) => a.is_active).length;

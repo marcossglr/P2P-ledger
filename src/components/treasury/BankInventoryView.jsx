@@ -15,6 +15,7 @@ import BankAccountFormModal from '../modals/BankAccountFormModal';
 import { bankInventoryApi } from '../../services/api';
 import { Button, Badge } from '../ui';
 import { fmtDate, fmtTime } from '../../utils/formatters';
+import { useSafeTimeout } from '../../hooks/useSafeTimeout';
 
 // Formateador numérico estático de alta velocidad (sin recreación en cada render)
 const amountFormatter = new Intl.NumberFormat('es-ES', {
@@ -46,6 +47,7 @@ export default function BankInventoryView({ isActive = true, refreshTrigger, onI
 
   const [syncingBanks, setSyncingBanks] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState(null);
+  const { setSafeTimeout } = useSafeTimeout();
 
   const fetchInventory = useCallback(async () => {
     setLoading(true);
@@ -95,7 +97,7 @@ export default function BankInventoryView({ isActive = true, refreshTrigger, onI
       });
     } finally {
       setSyncingBanks(false);
-      setTimeout(() => setSyncFeedback(null), 6000);
+      setSafeTimeout('sync_feedback', () => setSyncFeedback(null), 6000);
     }
   };
 

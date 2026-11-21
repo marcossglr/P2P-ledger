@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { fmtDate } from '../../utils/formatters';
 import { Button, Select, Badge } from '../ui';
+import { useSafeTimeout } from '../../hooks/useSafeTimeout';
 
 export default function OperationsFilterBar({
   selectedAsset = 'USDT',
@@ -28,6 +29,7 @@ export default function OperationsFilterBar({
 }) {
   const startInputRef = useRef(null);
   const endInputRef = useRef(null);
+  const { setSafeTimeout } = useSafeTimeout();
 
   const isCustom = activePreset === 'CUSTOM';
 
@@ -35,7 +37,7 @@ export default function OperationsFilterBar({
     if (!isCustom && applyDatePreset) {
       applyDatePreset('CUSTOM');
     }
-    setTimeout(() => {
+    setSafeTimeout('date_picker', () => {
       if (!ref?.current) return;
       if (typeof ref.current.showPicker === 'function') {
         try {

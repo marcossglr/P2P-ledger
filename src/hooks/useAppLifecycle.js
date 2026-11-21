@@ -154,6 +154,15 @@ export function useAppLifecycle() {
     }
   }, [appTheme]);
 
+  // Limpieza de timeouts pendientes al desmontar el ciclo de vida de la app
+  useEffect(() => {
+    return () => {
+      if (toastTimeoutRef.current) {
+        clearTimeout(toastTimeoutRef.current);
+      }
+    };
+  }, []);
+
   return {
     health,
     checkHealth,

@@ -12,13 +12,25 @@ export default function BankAdjustmentsModal({
   adjustments = [],
   accounts = [],
 }) {
-  const [selectedBankFilter, setSelectedBankFilter] = useState('ALL');
+  if (!isOpen) return null;
 
-  useEffect(() => {
-    if (isOpen) {
-      setSelectedBankFilter('ALL');
-    }
-  }, [isOpen]);
+  return (
+    <BankAdjustmentsModalContent
+      isOpen={isOpen}
+      onClose={onClose}
+      adjustments={adjustments}
+      accounts={accounts}
+    />
+  );
+}
+
+function BankAdjustmentsModalContent({
+  isOpen,
+  onClose,
+  adjustments = [],
+  accounts = [],
+}) {
+  const [selectedBankFilter, setSelectedBankFilter] = useState('ALL');
 
   const filteredAdjustments = useMemo(() => {
     if (selectedBankFilter === 'ALL') return adjustments;

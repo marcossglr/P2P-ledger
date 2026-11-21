@@ -13,6 +13,7 @@ import {
 import { fmtTime, fmtDateTime, fmtAmount, fmtRate } from '../../utils/formatters';
 import { Button, Badge, Input } from '../ui';
 import TablePaginator from './TablePaginator';
+import { useSafeTimeout } from '../../hooks/useSafeTimeout';
 
 /**
  * Esquema declarativo de columnas para evitar duplicación entre thead, skeleton y anchos
@@ -271,17 +272,18 @@ const OrderStatusBadges = memo(function OrderStatusBadges({ orderType, orderStat
  */
 const CopyableOrderId = memo(function CopyableOrderId({ orderNumber }) {
   const [copied, setCopied] = useState(false);
+  const { setSafeTimeout } = useSafeTimeout();
 
   const handleCopy = useCallback(async (e) => {
     e.stopPropagation();
     try {
       await navigator.clipboard.writeText(orderNumber);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      setSafeTimeout('copy_order', () => setCopied(false), 1500);
     } catch {
       // Ignorar si clipboard no tiene permiso
     }
-  }, [orderNumber]);
+  }, [orderNumber, setSafeTimeout]);
 
   return (
     <button

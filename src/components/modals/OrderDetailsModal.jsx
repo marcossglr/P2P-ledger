@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { fmtDateTime } from '../../utils/formatters';
 import { Modal, Button, Badge } from '../ui';
+import { useSafeTimeout } from '../../hooks/useSafeTimeout';
 
 export default function OrderDetailsModal({
   order,
@@ -32,7 +33,36 @@ export default function OrderDetailsModal({
   wacBuyPrice = 0,
   wapSellPrice = 0,
 }) {
+  if (!order) return null;
+
+  return (
+    <OrderDetailsModalContent
+      order={order}
+      ordersList={ordersList}
+      onClose={onClose}
+      onSelectOrder={onSelectOrder}
+      onFilterCounterparty={onFilterCounterparty}
+      onTogglePaymentChannel={onTogglePaymentChannel}
+      bankFeePct={bankFeePct}
+      wacBuyPrice={wacBuyPrice}
+      wapSellPrice={wapSellPrice}
+    />
+  );
+}
+
+function OrderDetailsModalContent({
+  order,
+  ordersList = [],
+  onClose,
+  onSelectOrder,
+  onFilterCounterparty,
+  onTogglePaymentChannel,
+  bankFeePct = 0,
+  wacBuyPrice = 0,
+  wapSellPrice = 0,
+}) {
   const [copiedField, setCopiedField] = useState(null);
+  const { setSafeTimeout } = useSafeTimeout();
   const [localPaymentChannel, setLocalPaymentChannel] = useState('TRANSFERENCIA');
 
   const currentIndex = order
@@ -132,7 +162,7 @@ export default function OrderDetailsModal({
     if (!text) return;
     navigator.clipboard?.writeText(String(text));
     setCopiedField(key);
-    setTimeout(() => setCopiedField(null), 1800);
+    setSafeTimeout(`copy_${key}`, () => setCopiedField(null), 1800);
   };
 
   const handleTogglePayment = () => {
