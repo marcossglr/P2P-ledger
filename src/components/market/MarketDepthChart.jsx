@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, memo } from 'react';
 
-export default function MarketDepthChart({
+const MarketDepthChart = memo(function MarketDepthChart({
   chartGeometry,
   historySeries,
   fiat = 'VES',
@@ -18,11 +18,11 @@ export default function MarketDepthChart({
   const lastSellPt = chartGeometry.sellPts?.[chartGeometry.sellPts.length - 1];
 
   return (
-    <div className="relative rounded-lg border border-slate-800/80 bg-slate-950/60 p-2">
+    <div className="relative rounded-xl border border-slate-800/80 bg-slate-950/60 p-3 h-full flex flex-col justify-between">
       {/* Tooltip Flotante al posicionar el cursor sobre la gráfica */}
       {hoveredPoint && hoverIdx != null && (
         <div
-          className="pointer-events-none absolute top-2 z-20 rounded-lg border border-slate-700/90 bg-slate-900/95 px-2.5 py-1.5 text-[11px] shadow-lg backdrop-blur-sm tabular-nums"
+          className="pointer-events-none absolute top-2 z-20 rounded-lg border border-slate-700/90 bg-slate-900 px-2.5 py-1.5 text-[11px] shadow-lg tabular-nums"
           style={{
             left: hoverIdx > historySeries.length / 2 ? '10px' : 'auto',
             right: hoverIdx <= historySeries.length / 2 ? '10px' : 'auto',
@@ -83,7 +83,7 @@ export default function MarketDepthChart({
 
       <svg
         viewBox={`0 0 ${chartGeometry.W} ${chartGeometry.H}`}
-        className="w-full h-[138px] overflow-visible"
+        className="w-full h-[220px] min-h-[180px] overflow-visible my-auto"
         onMouseLeave={() => setHoverIdx(null)}
       >
         <defs>
@@ -300,4 +300,6 @@ export default function MarketDepthChart({
       </div>
     </div>
   );
-}
+});
+
+export default MarketDepthChart;

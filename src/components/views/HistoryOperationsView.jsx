@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, BookOpen, BarChart3 } from 'lucide-react';
 import OrderDetailsModal from '../modals/OrderDetailsModal';
 import OperationsTable from '../common/OperationsTable';
 import {
@@ -7,11 +7,14 @@ import {
   HistoryKpiCards,
   DailyPerformanceTable,
   TopCounterpartiesCard,
+  HistoryQuickSummaryBar,
 } from '../history';
 import { useHistoryOperations } from '../../hooks/useHistoryOperations';
 import { exportOrdersToCsv } from '../../utils/operationsMetrics';
+import { fmtFiat, fmtUsdt, fmtRate } from '../../utils/formatters';
 
 export default function HistoryOperationsView({
+  isActive = true,
   refreshTrigger,
   onNavigateFormulas,
   selectedAsset = 'USDT',
@@ -37,15 +40,24 @@ export default function HistoryOperationsView({
     applyDatePreset,
     handleExportExcel,
   } = useHistoryOperations({
+    isActive,
     selectedAsset,
     fiatCurrency,
     refreshTrigger,
     onPairsDetected,
   });
 
-  // Buscador local directo en el Libro Histórico de Operaciones y orden seleccionada
+  // Buscador local directo en el Libro Histórico de Operaciones y orden seleccionada con debounce
   const [tableSearch, setTableSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedOrder, setSelectedOrder] = useState(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(tableSearch);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [tableSearch]);
 
   // Paginación y ordenamiento para la tabla de Rendimiento Diario y el Libro Histórico
   const [dailyPage, setDailyPage] = useState(1);
@@ -57,17 +69,20 @@ export default function HistoryOperationsView({
   // Control para colapsar/expandir el desglose multi-día
   const [showDailyBreakdown, setShowDailyBreakdown] = useState(true);
 
+  // Sub-pestaña activa en la vista de operaciones: 'analytics' (Rendimiento & Métricas) u 'orders' (Libro de Órdenes)
+  const [activeTab, setActiveTab] = useState('analytics');
+
   // Reiniciar páginas al cambiar filtros, búsqueda de tabla o criterio de orden
   useEffect(() => {
     setDailyPage(1);
     setOrdersPage(1);
-  }, [orderType, orderStatus, fiatCurrency, startDate, endDate, tableSearch, sortConfig]);
+  }, [orderType, orderStatus, fiatCurrency, startDate, endDate, debouncedSearch, sortConfig]);
 
   const stats = data?.analytics || {};
   const orders = data?.orders || [];
 
   const filteredOrders = useMemo(() => {
-    const q = tableSearch.trim().toLowerCase().replace(/^#/, '');
+    const q = debouncedSearch.trim().toLowerCase().replace(/^#/, '');
     if (!q) return orders;
     return orders.filter((o) => {
       const orderNum = String(o.order_number || '').toLowerCase();
@@ -85,7 +100,7 @@ export default function HistoryOperationsView({
         unitPrice.includes(q)
       );
     });
-  }, [orders, tableSearch]);
+  }, [orders, debouncedSearch]);
 
   // Ordenamiento global de todas las operaciones históricas filtradas antes de paginar
   const sortedFilteredOrders = useMemo(() => {
@@ -119,27 +134,9 @@ export default function HistoryOperationsView({
 
   const fiat = stats.primary_fiat || 'VES';
 
-  const fmtFiat = (n) =>
-    Number(n || 0).toLocaleString('es-ES', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-
   // Precisión dinámica según activo (BTC/ETH requieren mayor granularidad)
   const isHighPrecisionAsset = ['BTC', 'ETH'].includes(selectedAsset);
   const cryptoDecimals = isHighPrecisionAsset ? 6 : 2;
-
-  const fmtUsdt = (n) =>
-    Number(n || 0).toLocaleString('es-ES', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: cryptoDecimals,
-    });
-
-  const fmtRate = (n) =>
-    Number(n || 0).toLocaleString('es-ES', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 3,
-    });
 
   const handleSelectDay = (dateStr) => {
     setStartDate(dateStr);
@@ -174,110 +171,187 @@ export default function HistoryOperationsView({
         ordersCount={sortedFilteredOrders.length}
       />
 
-      {/* Tarjetas de Resumen Acumulado del Período (Componente Modular HistoryKpiCards) */}
-      <HistoryKpiCards
-        stats={stats}
-        selectedAsset={selectedAsset}
-        fiat={fiat}
-        orders={orders}
-        fmtUsdt={fmtUsdt}
-        fmtFiat={fmtFiat}
-        fmtRate={fmtRate}
-      />
-
-      {/* Desglose Diario de Arbitraje & Principales Contrapartes (Solo cuando abarca 2 o más días) */}
-      {stats.daily_series && stats.daily_series.length > 1 && (
-        <div className="space-y-2">
-          {/* Barra de cabecera con botón colapsable para multi-día */}
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Desglose Comparativo Multi-Día ({stats.daily_series.length} jornadas)
+      {/* Selector de Sub-Pestañas: Rendimiento & Métricas vs Libro de Órdenes */}
+      <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+        <div className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-800/80 bg-slate-950/70 p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('analytics')}
+            className={`inline-flex h-6 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all ${
+              activeTab === 'analytics'
+                ? 'bg-amber-500/20 text-amber-300 font-semibold shadow-xs'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            <span>Rendimiento & Métricas</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('orders')}
+            className={`inline-flex h-6 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all ${
+              activeTab === 'orders'
+                ? 'bg-amber-500/20 text-amber-300 font-semibold shadow-xs'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span>Libro de Órdenes</span>
+            <span className="ml-1 rounded-md bg-slate-800/80 px-1.5 py-0.2 text-[10px] font-mono tabular-nums text-slate-300">
+              {sortedFilteredOrders.length}
             </span>
-            <button
-              onClick={() => setShowDailyBreakdown((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors"
-            >
-              <span>{showDailyBreakdown ? 'Ocultar desglose' : 'Mostrar desglose'}</span>
-              {showDailyBreakdown ? (
-                <ChevronUp className="h-3.5 w-3.5 text-slate-500" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
-              )}
-            </button>
+          </button>
+        </div>
+
+        {/* Resumen de contexto rápido */}
+        <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400">
+          <span>Activo:</span>
+          <span className="font-semibold text-slate-200">{selectedAsset}</span>
+          <span className="text-slate-600">|</span>
+          <span>Moneda:</span>
+          <span className="font-semibold text-slate-200">{fiat}</span>
+        </div>
+      </div>
+
+      {/* PESTAÑA 1: LIBRO DE ÓRDENES (AUDITORÍA & OPERATIVA) */}
+      {activeTab === 'orders' && (
+        <div className="space-y-3">
+          {/* Barra Resumen Compacta de 1 Fila (KPIs esenciales del período) */}
+          <HistoryQuickSummaryBar
+            stats={stats}
+            orders={orders}
+            selectedAsset={selectedAsset}
+            fiat={fiat}
+            fmtUsdt={fmtUsdt}
+            fmtFiat={fmtFiat}
+          />
+
+          {/* Libro Histórico de Operaciones P2P a Pantalla Completa */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 shadow-xl">
+            <OperationsTable
+              orders={paginatedOrders}
+              selectedOrder={selectedOrder}
+              onSelectOrder={setSelectedOrder}
+              showFullDate={true}
+              loading={loading}
+              orderType={orderType}
+              onOrderTypeChange={setOrderType}
+              orderStatus={orderStatus}
+              onOrderStatusChange={setOrderStatus}
+              stats={stats}
+              ordersCount={orders.length}
+              tableSearch={tableSearch}
+              onTableSearchChange={setTableSearch}
+              onClearSearch={() => setTableSearch('')}
+              onFilterCounterparty={(cp) => setTableSearch(cp)}
+              sortConfig={sortConfig}
+              onSortChange={setSortConfig}
+              pagination={{
+                totalItems: sortedFilteredOrders.length,
+                currentPage: safeOrdersPage,
+                pageSize: ordersPageSize,
+                onPageChange: setOrdersPage,
+                onPageSizeChange: setOrdersPageSize,
+                pageSizeOptions: [10, 15, 25, 50, 100],
+                itemLabel: 'operaciones históricas',
+              }}
+              emptyMessage={
+                <div className="mx-auto max-w-md space-y-2 py-4">
+                  <p className="text-sm font-medium text-slate-300">
+                    No se encontraron operaciones registradas en el período seleccionado.
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Prueba ajustando el rango de fechas, los filtros de tipo/estado o seleccionando el botón &ldquo;Todo el historial&rdquo;.
+                  </p>
+                </div>
+              }
+            />
           </div>
+        </div>
+      )}
 
-          {showDailyBreakdown && (
+      {/* PESTAÑA 2: RENDIMIENTO & MÉTRICAS (ANALÍTICA GERENCIAL) */}
+      {activeTab === 'analytics' && (
+        <div className="space-y-4">
+          {/* Tarjetas de Resumen Acumulado del Período (Componente Modular HistoryKpiCards) */}
+          <HistoryKpiCards
+            stats={stats}
+            selectedAsset={selectedAsset}
+            fiat={fiat}
+            orders={orders}
+            fmtUsdt={fmtUsdt}
+            fmtFiat={fmtFiat}
+            fmtRate={fmtRate}
+          />
+
+          {/* Desglose Diario de Arbitraje & Principales Contrapartes */}
+          {stats.daily_series && stats.daily_series.length > 1 ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Desglose Comparativo Multi-Día ({stats.daily_series.length} jornadas)
+                </span>
+                <button
+                  onClick={() => setShowDailyBreakdown((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors"
+                >
+                  <span>{showDailyBreakdown ? 'Ocultar desglose' : 'Mostrar desglose'}</span>
+                  {showDailyBreakdown ? (
+                    <ChevronUp className="h-3.5 w-3.5 text-slate-500" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                  )}
+                </button>
+              </div>
+
+              {showDailyBreakdown && (
+                <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
+                  {/* Tabla de Rendimiento Diario */}
+                  <DailyPerformanceTable
+                    dailySeries={stats.daily_series}
+                    fiat={fiat}
+                    startDate={startDate}
+                    endDate={endDate}
+                    onSelectDate={(dateStr) => {
+                      handleSelectDay(dateStr);
+                      setActiveTab('orders');
+                    }}
+                    onResetDates={() => applyDatePreset('ALL')}
+                    dailyPage={dailyPage}
+                    dailyPageSize={dailyPageSize}
+                    onPageChange={setDailyPage}
+                    onPageSizeChange={setDailyPageSize}
+                    fmtUsdt={fmtUsdt}
+                    fmtFiat={fmtFiat}
+                    fmtRate={fmtRate}
+                  />
+
+                  {/* Principales Contrapartes */}
+                  <TopCounterpartiesCard
+                    counterparties={stats.top_counterparties}
+                    fiat={fiat}
+                    fmtUsdt={fmtUsdt}
+                    fmtFiat={fmtFiat}
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
             <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
-              {/* Tabla de Rendimiento Diario */}
-              <DailyPerformanceTable
-                dailySeries={stats.daily_series}
-                fiat={fiat}
-                startDate={startDate}
-                endDate={endDate}
-                onSelectDate={handleSelectDay}
-                onResetDates={() => applyDatePreset('ALL')}
-                dailyPage={dailyPage}
-                dailyPageSize={dailyPageSize}
-                onPageChange={setDailyPage}
-                onPageSizeChange={setDailyPageSize}
-                fmtUsdt={fmtUsdt}
-                fmtFiat={fmtFiat}
-                fmtRate={fmtRate}
-              />
-
-              {/* Principales Contrapartes */}
-              <TopCounterpartiesCard
-                counterparties={stats.top_counterparties}
-                fiat={fiat}
-                fmtUsdt={fmtUsdt}
-                fmtFiat={fmtFiat}
-              />
+              {stats.top_counterparties && stats.top_counterparties.length > 0 && (
+                <div className="lg:col-span-3">
+                  <TopCounterpartiesCard
+                    counterparties={stats.top_counterparties}
+                    fiat={fiat}
+                    fmtUsdt={fmtUsdt}
+                    fmtFiat={fmtFiat}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
       )}
-
-      {/* Libro Histórico de Operaciones P2P */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 shadow-xl">
-        <OperationsTable
-          orders={paginatedOrders}
-          selectedOrder={selectedOrder}
-          onSelectOrder={setSelectedOrder}
-          showFullDate={true}
-          loading={loading}
-          orderType={orderType}
-          onOrderTypeChange={setOrderType}
-          orderStatus={orderStatus}
-          onOrderStatusChange={setOrderStatus}
-          stats={stats}
-          ordersCount={orders.length}
-          tableSearch={tableSearch}
-          onTableSearchChange={setTableSearch}
-          onClearSearch={() => setTableSearch('')}
-          onFilterCounterparty={(cp) => setTableSearch(cp)}
-          sortConfig={sortConfig}
-          onSortChange={setSortConfig}
-          pagination={{
-            totalItems: sortedFilteredOrders.length,
-            currentPage: safeOrdersPage,
-            pageSize: ordersPageSize,
-            onPageChange: setOrdersPage,
-            onPageSizeChange: setOrdersPageSize,
-            pageSizeOptions: [10, 15, 25, 50, 100],
-            itemLabel: 'operaciones históricas',
-          }}
-          emptyMessage={
-            <div className="mx-auto max-w-md space-y-2 py-4">
-              <p className="text-sm font-medium text-slate-300">
-                No se encontraron operaciones registradas en el período seleccionado.
-              </p>
-              <p className="text-xs text-slate-500">
-                Prueba ajustando el rango de fechas, los filtros de tipo/estado o seleccionando el botón &ldquo;Todo el historial&rdquo;.
-              </p>
-            </div>
-          }
-        />
-      </div>
 
       {/* Vista Flotante de Detalles de la Orden Seleccionada */}
       <OrderDetailsModal

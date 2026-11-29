@@ -151,7 +151,7 @@ function MarketFiltersPopover({
   return (
     <div
       ref={popoverRef}
-      className="absolute right-3 top-12 z-30 w-[calc(100%-1.5rem)] sm:w-[420px] rounded-2xl border border-slate-800 bg-slate-950/95 p-3.5 shadow-2xl shadow-black/90 backdrop-blur-md space-y-3 text-[11px] ring-1 ring-white/5 animate-in fade-in zoom-in-95 duration-100"
+      className="absolute right-3 top-12 z-30 w-[calc(100%-1.5rem)] sm:w-[420px] rounded-2xl border border-slate-800 bg-slate-950 p-3.5 shadow-2xl shadow-black/90 space-y-3 text-[11px] ring-1 ring-white/5 animate-in fade-in zoom-in-95 duration-100"
     >
       {/* Cabecera del Popover */}
       <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">

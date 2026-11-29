@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es" class="dark">
+<html lang="es" class="dark" style="background-color:#020617;">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -9,8 +9,66 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <title>P2P Ledger — Terminal de Conciliación P2P</title>
+    <script>
+      (function() {
+        try {
+          var savedTheme = localStorage.getItem('p2p_app_theme') || 'DEEP_SLATE';
+          document.documentElement.setAttribute('data-theme', savedTheme);
+          if (document.body) {
+            document.body.setAttribute('data-theme', savedTheme);
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-slate-950 text-slate-100 antialiased selection:bg-amber-500/30 selection:text-amber-200">
+    <!-- Splash Screen Nativo de Inicio Inmediato (Pintado al instante por el navegador en 0ms) -->
+    <div id="native-splash" style="position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;background-color:#020617;font-family:system-ui,-apple-system,sans-serif;transition:opacity 0.28s ease,visibility 0.28s ease;">
+      <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;">
+        <!-- Isotipo SVG Incrustado -->
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" style="width:56px;height:56px;filter:drop-shadow(0 10px 15px rgba(0,0,0,0.5));">
+          <defs>
+            <linearGradient id="ns-bg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#1e293b"/>
+              <stop offset="1" stop-color="#0f172a"/>
+            </linearGradient>
+            <linearGradient id="ns-a" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#fbbf24"/>
+              <stop offset="1" stop-color="#f59e0b"/>
+            </linearGradient>
+            <linearGradient id="ns-b" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#f59e0b"/>
+              <stop offset="1" stop-color="#b45309"/>
+            </linearGradient>
+            <clipPath id="ns-clip">
+              <rect x="96" y="96" width="224" height="224" rx="48"/>
+            </clipPath>
+          </defs>
+          <rect x="8" y="8" width="496" height="496" rx="112" fill="url(#ns-bg)"/>
+          <rect x="9.5" y="9.5" width="493" height="493" rx="110.5" fill="none" stroke="#334155" stroke-opacity="0.6" stroke-width="3"/>
+          <rect x="96" y="96" width="224" height="224" rx="48" fill="url(#ns-a)"/>
+          <rect x="192" y="192" width="224" height="224" rx="48" fill="url(#ns-b)"/>
+          <rect x="192" y="192" width="224" height="224" rx="48" fill="#fef3c7" clip-path="url(#ns-clip)"/>
+        </svg>
+
+        <div>
+          <div style="color:#f8fafc;font-size:16px;font-weight:700;letter-spacing:-0.02em;">P2P Ledger</div>
+          <div style="color:#64748b;font-size:10px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;margin-top:2px;">Terminal de Conciliación P2P</div>
+        </div>
+
+        <!-- Barra de carga sobria -->
+        <div style="width:140px;height:2px;background-color:#1e293b;border-radius:9999px;overflow:hidden;margin-top:4px;">
+          <div style="width:45%;height:100%;background:linear-gradient(90deg, rgba(245,158,11,0.2), #fbbf24, rgba(245,158,11,0.2));border-radius:9999px;animation:ns-bar 1.2s ease-in-out infinite;"></div>
+        </div>
+      </div>
+    </div>
+    <style>
+      @keyframes ns-bar {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(250%); }
+      }
+    </style>
+
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

@@ -30,13 +30,13 @@ export default function AppHeader({
   onOpenWorkspacesModal,
 }) {
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md">
+    <header className="sticky top-0 z-40 w-full border-b border-slate-800/90 bg-slate-950 will-change-transform">
       <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-4 px-4 py-2 sm:px-6">
         {/* 1. Izquierda: Logo y Menú de Navegación Principal agrupados */}
         <div className="flex items-center gap-3.5 lg:gap-5 shrink-0">
           {/* Logo y Nombre en una sola línea */}
           <div
-            onClick={() => onSelectView('DASHBOARD')}
+            onClick={() => onSelectView('HISTORY')}
             className="cursor-pointer group select-none"
             title="Ir a Operaciones"
           >
@@ -90,7 +90,15 @@ export default function AppHeader({
               onOpenManageModal={onOpenWorkspacesModal}
             />
 
-            {health.binance_api_configured ? (
+            {health.status === 'checking' && !health.binance_api_configured ? (
+              <div className="flex h-8 items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/60 px-3 text-xs text-slate-400 select-none">
+                <span className="relative flex h-2 w-2 shrink-0 items-center justify-center">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400/50" />
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-500" />
+                </span>
+                <span className="font-medium text-slate-400">Verificando...</span>
+              </div>
+            ) : health.binance_api_configured ? (
               <button
                 type="button"
                 onClick={onTriggerSync}

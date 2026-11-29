@@ -5,6 +5,7 @@ import { operationsApi } from '../services/api';
  * Hook para gestionar el estado, filtros, sincronización y carga de datos del histórico de operaciones.
  */
 export function useHistoryOperations({
+  isActive = true,
   selectedAsset = 'USDT',
   fiatCurrency = 'VES',
   refreshTrigger,
@@ -37,6 +38,7 @@ export function useHistoryOperations({
 
   const [error, setError] = useState(null);
   const isMountedRef = useRef(true);
+  const isDirtyRef = useRef(false);
   const onPairsDetectedRef = useRef(onPairsDetected);
   onPairsDetectedRef.current = onPairsDetected;
   const hasDataRef = useRef(false);
@@ -87,8 +89,13 @@ export function useHistoryOperations({
   }, [orderType, orderStatus, selectedAsset, fiatCurrency, startDate, endDate, bankFeePct]);
 
   useEffect(() => {
-    fetchHistory();
-  }, [fetchHistory, refreshTrigger]);
+    if (!isActive) {
+      isDirtyRef.current = true;
+      return;
+    }
+    fetchHistory(isDirtyRef.current && !hasDataRef.current);
+    isDirtyRef.current = false;
+  }, [fetchHistory, refreshTrigger, isActive]);
 
   // Sincronizar automáticamente la tasa de comisión bancaria configurada en los ajustes de bancos
   useEffect(() => {

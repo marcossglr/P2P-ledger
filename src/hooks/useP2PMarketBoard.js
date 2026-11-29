@@ -20,6 +20,31 @@ const safeStorage = {
   },
 };
 
+function getCachedMarketData(asset, fiat, bank) {
+  try {
+    const raw = localStorage.getItem(`p2p_cache_depth_${asset}_${fiat}_${bank || 'ALL'}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.timestamp && Date.now() - parsed.timestamp < 3 * 60 * 60 * 1000) {
+      return parsed.data;
+    }
+  } catch {
+    // ignorar
+  }
+  return null;
+}
+
+function setCachedMarketData(asset, fiat, bank, data) {
+  try {
+    localStorage.setItem(
+      `p2p_cache_depth_${asset}_${fiat}_${bank || 'ALL'}`,
+      JSON.stringify({ timestamp: Date.now(), data })
+    );
+  } catch {
+    // ignorar quota
+  }
+}
+
 /**
  * Hook centralizado que administra como ÚNICA FUENTE DE VERDAD:
  * 1. El estado persistente de los filtros (Banco, Monto, Solo Verificados, Modo de Precio).
@@ -69,7 +94,13 @@ export function useP2PMarketBoard({
   );
 
   // --- 2. Estado de Datos de Mercado ---
-  const [marketData, setMarketData] = useState(null);
+  const [marketData, setMarketData] = useState(() =>
+    getCachedMarketData(
+      getStored('p2p_chart_asset', initialAsset || 'USDT'),
+      fiatCurrency,
+      getStored(`p2p_chart_bank_${fiatCurrency}`, getStored('p2p_chart_bank', 'ALL'))
+    )
+  );
   const [marketLoading, setMarketLoading] = useState(false);
   const [marketError, setMarketError] = useState(null);
 
@@ -184,6 +215,7 @@ export function useP2PMarketBoard({
           consecutiveErrorsRef.current = 0;
           setMarketData(json);
           setMarketError(null);
+          setCachedMarketData(activeAsset, fiatCurrency, activeBank, json);
         }
       } catch (err) {
         consecutiveErrorsRef.current += 1;
@@ -612,6 +644,7 @@ export function useP2PMarketBoard({
 
   useEffect(() => {
     const checkFreshness = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       const currentFetchedAt = fetchedAtRef.current;
       if (!currentFetchedAt) {
         setIsStale(false);
@@ -623,7 +656,16 @@ export function useP2PMarketBoard({
 
     checkFreshness();
     const interval = setInterval(checkFreshness, 5000);
-    return () => clearInterval(interval);
+
+    const handleVisibility = () => {
+      if (!document.hidden) checkFreshness();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, []);
 
   return {

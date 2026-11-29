@@ -52,7 +52,7 @@ export default function WorkspaceSelector({
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-1.5 w-60 rounded-xl border border-slate-800 bg-slate-950/95 p-1.5 shadow-xl backdrop-blur-md z-50 animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute right-0 mt-1.5 w-60 rounded-xl border border-slate-800 bg-slate-950 p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-100">
           <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-800/80 mb-1">
             Espacios de Trabajo
           </div>

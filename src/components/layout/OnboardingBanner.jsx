@@ -19,6 +19,7 @@ export default function OnboardingBanner({
   const [isProcessing, setIsProcessing] = useState(false);
 
   const hasDemoOrders = demoCount > 0;
+  // Nunca mostrar el banner de bienvenida como vacío mientras la salud aún está en verificación inicial ('checking')
   const isCompletelyEmpty = storedOrders === 0 && !apiConfigured;
 
   // Si no está vacío y tampoco tiene órdenes demo, no se debe mostrar nada

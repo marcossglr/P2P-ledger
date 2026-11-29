@@ -30,15 +30,35 @@ export function parseSmartAmount(val) {
   return Number.isFinite(num) && num > 0 ? num : null;
 }
 
+// Cache de formateadores de números de alto rendimiento para evitar instanciación repetitiva de Intl.NumberFormat
+const numberFormatters = {
+  2: new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  4: new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 4 }),
+  6: new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 6 }),
+  8: new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 8 }),
+};
+
+function getNumberFormatter(digits = 2) {
+  const maxDigits = Math.max(0, Number(digits) || 0);
+  const minDigits = Math.min(2, maxDigits);
+  const key = `${minDigits}_${maxDigits}`;
+
+  if (numberFormatters[key]) return numberFormatters[key];
+  const formatter = new Intl.NumberFormat('es-ES', {
+    minimumFractionDigits: minDigits,
+    maximumFractionDigits: maxDigits,
+  });
+  numberFormatters[key] = formatter;
+  return formatter;
+}
+
 /**
  * Formatea una tasa o precio numérico en formato regional español con decimales configurables.
+ * Por defecto soporta de 2 a 4 decimales dinámicos si no se especifica un número fijo.
  */
-export function fmtRate(n, digits = 2) {
+export function fmtRate(n, digits = 4) {
   if (n == null || Number.isNaN(Number(n))) return '—';
-  return Number(n).toLocaleString('es-ES', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+  return getNumberFormatter(digits).format(Number(n));
 }
 
 /**
@@ -46,10 +66,21 @@ export function fmtRate(n, digits = 2) {
  */
 export function fmtAmount(n, digits = 2) {
   if (n == null || Number.isNaN(Number(n))) return '0,00';
-  return Number(n).toLocaleString('es-ES', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+  return getNumberFormatter(digits).format(Number(n));
+}
+
+/**
+ * Formatea moneda Fiat a 2 decimales fijos (optimizado).
+ */
+export function fmtFiat(n) {
+  return fmtAmount(n, 2);
+}
+
+/**
+ * Formatea cantidad USDT / Crypto con soporte dinámico de precisión.
+ */
+export function fmtUsdt(n, digits = 2) {
+  return fmtAmount(n, digits);
 }
 
 /**

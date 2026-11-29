@@ -100,7 +100,7 @@ export default function FileDropzone({
   };
 
   return (
-    <div className="flex flex-col rounded-2xl border border-slate-800/80 bg-slate-900/40 p-6 shadow-xl backdrop-blur-sm">
+    <div className="flex flex-col rounded-2xl border border-slate-800/80 bg-slate-900/90 p-6 shadow-xl">
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${theme.iconBg}`}>

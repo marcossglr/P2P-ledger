@@ -1,23 +1,54 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { operationsApi, binanceApi, bankInventoryApi } from '../services/api';
 
+const CACHE_KEY_PREFIX = 'p2p_cache_dashboard_';
+
+function getCachedDashboard(asset, fiat) {
+  try {
+    const raw = localStorage.getItem(`${CACHE_KEY_PREFIX}${asset}_${fiat}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    // Válido si fue guardado hace menos de 24 horas
+    if (parsed && parsed.timestamp && Date.now() - parsed.timestamp < 24 * 60 * 60 * 1000) {
+      return parsed.data;
+    }
+  } catch {
+    // Si falla el parseo, ignorar
+  }
+  return null;
+}
+
+function setCachedDashboard(asset, fiat, data) {
+  try {
+    localStorage.setItem(
+      `${CACHE_KEY_PREFIX}${asset}_${fiat}`,
+      JSON.stringify({ timestamp: Date.now(), data })
+    );
+  } catch {
+    // Manejo de quota
+  }
+}
+
 /**
- * Hook para cargar, actualizar y gestionar el estado del dashboard de operaciones del día.
+ * Hook para cargar, actualizar y gestionar el estado del dashboard de operaciones del día
+ * con estrategia Stale-While-Revalidate para renderizado inicial instantáneo (0ms).
  */
 export function useOperationsDashboard({
+  isActive = true,
   selectedAsset = 'USDT',
   fiatCurrency = 'VES',
   refreshTrigger,
   onPairsDetected,
 }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => getCachedDashboard(selectedAsset, fiatCurrency));
+  const [loading, setLoading] = useState(() => !getCachedDashboard(selectedAsset, fiatCurrency));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [bankFeePct, setBankFeePct] = useState(0.3);
 
-  const hasDataRef = useRef(false);
+  const hasDataRef = useRef(Boolean(data));
   const isMountedRef = useRef(true);
+  const isDirtyRef = useRef(false);
   const onPairsDetectedRef = useRef(onPairsDetected);
   onPairsDetectedRef.current = onPairsDetected;
 
@@ -70,6 +101,7 @@ export function useOperationsDashboard({
           setData(mergedData);
           setError(null);
           hasDataRef.current = true;
+          setCachedDashboard(selectedAsset, fiatCurrency, mergedData);
         }
 
         if (mergedData?.available_assets && onPairsDetectedRef.current) {
@@ -91,8 +123,13 @@ export function useOperationsDashboard({
   );
 
   useEffect(() => {
-    fetchTodayDashboard();
-  }, [fetchTodayDashboard, refreshTrigger]);
+    if (!isActive) {
+      isDirtyRef.current = true;
+      return;
+    }
+    fetchTodayDashboard({ isInitial: isDirtyRef.current && !hasDataRef.current });
+    isDirtyRef.current = false;
+  }, [fetchTodayDashboard, refreshTrigger, isActive]);
 
   // Sincronizar automáticamente la tasa de comisión configurada en los ajustes de bancos sin disparar bucles
   useEffect(() => {

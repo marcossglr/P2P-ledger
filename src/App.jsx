@@ -14,11 +14,17 @@ import { useAppLifecycle } from './hooks/useAppLifecycle';
 import { playCompletedTradeSound } from './utils/audioAlerts';
 
 // Carga diferida (code-splitting) de vistas secundarias y modales de configuración
-const HistoryOperationsView = lazy(() => import('./components/views/HistoryOperationsView'));
-const TreasuryView = lazy(() => import('./components/views/TreasuryView'));
-const SettingsView = lazy(() => import('./components/views/SettingsView'));
-const BinanceApiModal = lazy(() => import('./components/modals/BinanceApiModal'));
-const WorkspacesModal = lazy(() => import('./components/modals/WorkspacesModal'));
+const loadHistoryOperations = () => import('./components/views/HistoryOperationsView');
+const loadTreasury = () => import('./components/views/TreasuryView');
+const loadSettings = () => import('./components/views/SettingsView');
+const loadBinanceApiModal = () => import('./components/modals/BinanceApiModal');
+const loadWorkspacesModal = () => import('./components/modals/WorkspacesModal');
+
+const HistoryOperationsView = lazy(loadHistoryOperations);
+const TreasuryView = lazy(loadTreasury);
+const SettingsView = lazy(loadSettings);
+const BinanceApiModal = lazy(loadBinanceApiModal);
+const WorkspacesModal = lazy(loadWorkspacesModal);
 import { useWorkspaces } from './hooks/useWorkspaces';
 
 function ViewFallback() {
@@ -31,23 +37,25 @@ function ViewFallback() {
 }
 
 const ROUTE_TO_VIEW = {
-  '/': 'DASHBOARD',
-  '/dashboard': 'DASHBOARD',
+  '/': 'HISTORY',
+  '/operaciones': 'HISTORY',
   '/history': 'HISTORY',
+  '/mercado': 'DASHBOARD',
+  '/dashboard': 'DASHBOARD',
   '/treasury': 'TREASURY',
   '/settings': 'SETTINGS',
 };
 
 const VIEW_TO_ROUTE = {
-  DASHBOARD: '/dashboard',
-  HISTORY: '/history',
+  HISTORY: '/operaciones',
+  DASHBOARD: '/mercado',
   TREASURY: '/treasury',
   SETTINGS: '/settings',
 };
 
 const NAV_ITEMS = [
-  { id: 'DASHBOARD', label: 'Operaciones', icon: Radio },
-  { id: 'HISTORY', label: 'Histórico', icon: History },
+  { id: 'HISTORY', label: 'Operaciones', icon: History },
+  { id: 'DASHBOARD', label: 'Mercado', icon: Radio },
   { id: 'TREASURY', label: 'Tesorería', icon: Building2 },
 ];
 
@@ -55,20 +63,20 @@ export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // Sincronizar ruta con activeView
+  // Sincronizar ruta con activeView (por defecto HISTORY / Operaciones)
   const currentPath = location.pathname.toLowerCase();
-  const activeView = ROUTE_TO_VIEW[currentPath] || 'DASHBOARD';
+  const activeView = ROUTE_TO_VIEW[currentPath] || 'HISTORY';
 
   const setActiveView = useCallback(
     (view) => {
-      const targetRoute = VIEW_TO_ROUTE[view] || '/dashboard';
+      const targetRoute = VIEW_TO_ROUTE[view] || '/operaciones';
       navigate(targetRoute);
     },
     [navigate]
   );
 
   const [settingsSection, setSettingsSection] = useState('CONNECTIONS');
-  const [visitedViews, setVisitedViews] = useState(() => new Set(['DASHBOARD', activeView]));
+  const [visitedViews, setVisitedViews] = useState(() => new Set(['HISTORY', activeView]));
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
   const [isWorkspacesModalOpen, setIsWorkspacesModalOpen] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState(() => {
@@ -143,10 +151,49 @@ export default function App() {
     });
   }, [activeView]);
 
+  // Precarga silenciosa en segundo plano (prefetch) de vistas secundarias tras la carga inicial
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        window.requestIdleCallback(() => {
+          loadHistoryOperations();
+          loadTreasury();
+          loadSettings();
+          loadBinanceApiModal();
+          loadWorkspacesModal();
+        });
+      } else {
+        loadHistoryOperations();
+        loadTreasury();
+        loadSettings();
+      }
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, []);
+
   const openSettings = useCallback((section = 'CONNECTIONS') => {
     setSettingsSection(section);
     setActiveView('SETTINGS');
   }, [setActiveView]);
+
+  // Sincronizador de revelado del Splash Screen nativo:
+  // Se oculta la cortina con fade-out cuando la app y los datos iniciales están listos
+  useEffect(() => {
+    const hideSplash = () => {
+      const splash = document.getElementById('native-splash');
+      if (splash) {
+        splash.style.opacity = '0';
+        splash.style.pointerEvents = 'none';
+        setTimeout(() => {
+          splash.remove();
+        }, 300);
+      }
+    };
+
+    // Dar una fracción de segundo para que el DOM inicial y las fuentes se dibujen
+    const timer = setTimeout(hideSplash, 350);
+    return () => clearTimeout(timer);
+  }, []);
 
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-200 ${
@@ -208,6 +255,7 @@ export default function App() {
         {visitedViews.has('DASHBOARD') && (
           <div className={activeView === 'DASHBOARD' ? 'contents' : 'hidden'}>
             <OperationsDashboard
+              isActive={activeView === 'DASHBOARD'}
               onOpenApiModal={() => setIsApiModalOpen(true)}
               apiConfigured={health.binance_api_configured}
               refreshTrigger={refreshTrigger}
@@ -231,6 +279,7 @@ export default function App() {
           <div className={activeView === 'HISTORY' ? 'contents' : 'hidden'}>
             <Suspense fallback={<ViewFallback />}>
               <HistoryOperationsView
+                isActive={activeView === 'HISTORY'}
                 refreshTrigger={refreshTrigger}
                 onNavigateFormulas={() => openSettings('DOCS')}
                 selectedAsset={selectedAsset}
@@ -323,7 +372,7 @@ export default function App() {
 
       {/* Notificación Toast Flotante */}
       {syncToast && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-slate-900/95 px-4 py-2.5 text-xs font-semibold text-emerald-300 shadow-xl shadow-slate-950/80 backdrop-blur-md">
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-emerald-300 shadow-xl shadow-slate-950/80">
           <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
           <span>{syncToast}</span>
         </div>

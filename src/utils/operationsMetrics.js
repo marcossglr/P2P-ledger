@@ -2,25 +2,9 @@
  * Utilidades puras para el cálculo de métricas financieras de la jornada P2P
  * y generación de resúmenes de texto para compartir.
  */
-import { fmtDateTime } from './formatters';
+import { fmtDateTime, fmtFiat, fmtUsdt, fmtRate } from './formatters';
 
-export const fmtFiat = (n) =>
-  Number(n || 0).toLocaleString('es-ES', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-
-export const fmtUsdt = (n) =>
-  Number(n || 0).toLocaleString('es-ES', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-
-export const fmtRate = (n) =>
-  Number(n || 0).toLocaleString('es-ES', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
-  });
+export { fmtFiat, fmtUsdt, fmtRate };
 
 /**
  * Normaliza y estandariza las métricas operativas provistas por el backend (Rust).

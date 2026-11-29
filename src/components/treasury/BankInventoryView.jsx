@@ -14,15 +14,8 @@ import BankAdjustmentsModal from '../modals/BankAdjustmentsModal';
 import BankAccountFormModal from '../modals/BankAccountFormModal';
 import { bankInventoryApi } from '../../services/api';
 import { Button, Badge } from '../ui';
-import { fmtDate, fmtTime } from '../../utils/formatters';
+import { fmtDate, fmtTime, fmtAmount } from '../../utils/formatters';
 import { useSafeTimeout } from '../../hooks/useSafeTimeout';
-
-// Formateador numérico estático de alta velocidad (sin recreación en cada render)
-const amountFormatter = new Intl.NumberFormat('es-ES', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-const fmtAmount = (n) => amountFormatter.format(Number(n || 0));
 
 export default function BankInventoryView({ isActive = true, refreshTrigger, onInventoryChange }) {
   const [data, setData] = useState(null);

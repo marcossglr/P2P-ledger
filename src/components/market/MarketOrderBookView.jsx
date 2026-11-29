@@ -31,8 +31,8 @@ export default function MarketOrderBookView({
     return s;
   }, [myAds]);
 
-  const buySlice = useMemo(() => (filterSideAds.buy || []).slice(0, 6), [filterSideAds.buy]);
-  const sellSlice = useMemo(() => (filterSideAds.sell || []).slice(0, 6), [filterSideAds.sell]);
+  const buySlice = useMemo(() => (filterSideAds.buy || []).slice(0, 10), [filterSideAds.buy]);
+  const sellSlice = useMemo(() => (filterSideAds.sell || []).slice(0, 10), [filterSideAds.sell]);
 
   const maxBuyQty = useMemo(
     () => Math.max(1, ...buySlice.map((a) => Number(a.available_qty || 0))),
@@ -44,7 +44,7 @@ export default function MarketOrderBookView({
   );
 
   return (
-    <div className="rounded-lg border border-slate-800/80 bg-slate-950/80 p-2 text-[11px] grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[160px] overflow-y-auto">
+    <div className="rounded-xl border border-slate-800/80 bg-slate-950/80 p-3 text-[11px] grid grid-cols-1 sm:grid-cols-2 gap-3 h-full min-h-[260px] max-h-[380px] overflow-y-auto">
       {/* Lado Izquierdo: Pizarra COMPRAR (Vendedores de USDT - Menor Tasa) */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between border-b border-slate-800 pb-1">
