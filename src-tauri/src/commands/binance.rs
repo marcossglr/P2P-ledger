@@ -3,9 +3,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use crate::db::DbState;
 use crate::services::binance::{
-    get_saved_config, save_config, clear_config, fetch_funding_asset_balance,
+    get_saved_config, save_config, clear_config,
     get_raw_credentials, fetch_public_market_snapshot,
-    fetch_binance_payment_methods, fetch_binance_crypto_assets, fetch_user_p2p_ads,
+    fetch_binance_payment_methods, fetch_binance_crypto_assets,
     BinanceConfigResponse, FundingWalletResponse, SyncResult, SyncProgressEvent,
     PublicMarketSnapshot, BinancePaymentMethod, BinanceCryptoAsset, P2PUserAd,
 };
@@ -79,14 +79,23 @@ pub fn delete_binance_config(state: State<'_, DbState>) -> Result<BinanceConfigR
 }
 
 #[tauri::command]
-pub fn get_funding_wallet(state: State<'_, DbState>) -> Result<FundingWalletResponse, String> {
+pub async fn get_funding_wallet(state: State<'_, DbState>) -> Result<FundingWalletResponse, String> {
     info!("[Binance] Solicitando balance de la Funding Wallet (USDT)...");
-    let conn = state.conn.lock().map_err(|e| e.to_string())?;
-    let res = fetch_funding_asset_balance(&conn, "USDT");
-    if let Ok(ref w) = res {
-        info!("[Binance] Balance obtenido ({}): Libre={:.2}, Bloqueado={:.2}, Total={:.2}", w.source, w.free, w.locked, w.total);
-    }
-    res
+    // 1. Obtener credenciales soltando el Mutex de SQLite de inmediato
+    let creds = {
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        crate::services::binance::get_raw_credentials(&conn).map_err(|e| e.to_string())?
+    };
+
+    // 2. Realizar la llamada HTTP a Binance en un hilo secundario sin retener el Mutex ni bloquear el IPC
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        crate::services::binance::fetch_funding_asset_balance_with_creds(creds, "USDT")
+    })
+    .await
+    .map_err(|e| format!("Error en tarea de funding wallet: {}", e))??;
+
+    info!("[Binance] Balance obtenido ({}): Libre={:.2}, Bloqueado={:.2}, Total={:.2}", res.source, res.free, res.locked, res.total);
+    Ok(res)
 }
 
 #[tauri::command]
@@ -261,10 +270,21 @@ pub async fn sync_binance_orders(
 }
 
 #[tauri::command]
-pub fn get_my_ads(state: State<'_, DbState>) -> Result<Vec<P2PUserAd>, String> {
+pub async fn get_my_ads(state: State<'_, DbState>) -> Result<Vec<P2PUserAd>, String> {
     info!("[Binance] Consultando anuncios P2P activos del usuario...");
-    let conn = state.conn.lock().map_err(|e| e.to_string())?;
-    let ads = fetch_user_p2p_ads(&conn)?;
+    // 1. Obtener credenciales soltando el Mutex de SQLite de inmediato
+    let creds = {
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        crate::services::binance::get_raw_credentials(&conn).map_err(|e| e.to_string())?
+    };
+
+    // 2. Realizar la llamada HTTP a Binance en un hilo secundario sin retener el Mutex ni bloquear el IPC
+    let ads = tauri::async_runtime::spawn_blocking(move || {
+        crate::services::binance::fetch_user_p2p_ads_with_creds(creds)
+    })
+    .await
+    .map_err(|e| format!("Error en tarea de consulta de anuncios: {}", e))??;
+
     info!("[Binance] Anuncios P2P obtenidos: {} anuncios", ads.len());
     Ok(ads)
 }
@@ -323,7 +343,7 @@ pub fn save_public_market_config(
 }
 
 #[tauri::command]
-pub fn get_public_market_stats(
+pub async fn get_public_market_stats(
     query: Option<PublicMarketStatsQuery>,
 ) -> Result<PublicMarketSnapshot, String> {
     let q = query.unwrap_or(PublicMarketStatsQuery {
@@ -345,8 +365,15 @@ pub fn get_public_market_stats(
     }
 
     let only_merchants = q.only_merchants.unwrap_or(false);
+    let amount = q.amount;
     info!("[Market] Consultando mercado P2P público: {}/{} ({})...", asset, fiat, if only_merchants { "solo merchants" } else { "todos" });
-    fetch_public_market_snapshot(&fiat, &asset, &pay_types, q.amount, only_merchants)
+
+    // Ejecutar petición HTTP a Binance en un hilo secundario sin bloquear el hilo principal de la ventana
+    tauri::async_runtime::spawn_blocking(move || {
+        fetch_public_market_snapshot(&fiat, &asset, &pay_types, amount, only_merchants)
+    })
+    .await
+    .map_err(|e| format!("Error en tarea de mercado público: {}", e))?
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -364,11 +391,17 @@ pub struct BinanceCryptoAssetsResponse {
 }
 
 #[tauri::command]
-pub fn get_payment_methods(
+pub async fn get_payment_methods(
     fiat: Option<String>,
 ) -> Result<BinancePaymentMethodsResponse, String> {
     let f = fiat.unwrap_or_else(|| "VES".to_string());
-    let methods = fetch_binance_payment_methods(&f)?;
+    let f_clone = f.clone();
+    let methods = tauri::async_runtime::spawn_blocking(move || {
+        fetch_binance_payment_methods(&f_clone)
+    })
+    .await
+    .map_err(|e| format!("Error en tarea de métodos de pago: {}", e))??;
+
     let total = methods.len();
     Ok(BinancePaymentMethodsResponse {
         fiat: f.to_uppercase(),
@@ -378,11 +411,17 @@ pub fn get_payment_methods(
 }
 
 #[tauri::command]
-pub fn get_crypto_assets(
+pub async fn get_crypto_assets(
     fiat: Option<String>,
 ) -> Result<BinanceCryptoAssetsResponse, String> {
     let f = fiat.unwrap_or_else(|| "VES".to_string());
-    let assets = fetch_binance_crypto_assets(&f)?;
+    let f_clone = f.clone();
+    let assets = tauri::async_runtime::spawn_blocking(move || {
+        fetch_binance_crypto_assets(&f_clone)
+    })
+    .await
+    .map_err(|e| format!("Error en tarea de activos cripto: {}", e))??;
+
     let total = assets.len();
     Ok(BinanceCryptoAssetsResponse {
         fiat: f.to_uppercase(),

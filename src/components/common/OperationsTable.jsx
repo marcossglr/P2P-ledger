@@ -597,7 +597,7 @@ function OperationsTable({
       )}
 
       {/* 2. Contenedor de Tabla con Scroll Responsivo */}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto [contain:paint]">
         <table className="w-full min-w-[880px] table-fixed text-left text-xs">
           <thead>
             <tr className="border-b border-slate-800 bg-slate-950/50 text-[11px] font-semibold uppercase tracking-wider text-slate-400 select-none">

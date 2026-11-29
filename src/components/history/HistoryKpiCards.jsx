@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, memo } from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -6,7 +6,7 @@ import {
 import { Card, Badge, InfoPopover } from '../ui';
 import { normalizeKpiMetrics } from '../../utils/operationsMetrics';
 
-export default function HistoryKpiCards({
+function HistoryKpiCards({
   stats = {},
   selectedAsset = 'USDT',
   fiat = 'VES',
@@ -15,8 +15,8 @@ export default function HistoryKpiCards({
   fmtFiat = (n) => String(n),
   fmtRate = (n) => String(n),
 }) {
-  // Contrato universal de métricas (Backend como única fuente de verdad contable)
-  const m = normalizeKpiMetrics(stats, orders);
+  // Contrato universal de métricas memorizado para evitar re-computación en cada render/scroll
+  const m = useMemo(() => normalizeKpiMetrics(stats, orders), [stats, orders]);
 
   const profitColorClass = m.isProfit
     ? 'text-emerald-400'
@@ -25,11 +25,11 @@ export default function HistoryKpiCards({
     : 'text-white';
 
   return (
-    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 [contain:content]">
       {/* ========================================================
           CARD 1: Ganancia Neta (P&L) - [FILA 1: RESULTADO Y COSTOS]
           ======================================================== */}
-      <Card className="relative flex flex-col justify-between p-4 shadow-md">
+      <Card className="relative flex flex-col justify-between p-4 shadow-xs">
         <div>
           {/* Cabecera limpia y técnica con InfoPopover del sistema de diseño */}
           <div className="flex items-center justify-between">
@@ -126,7 +126,7 @@ export default function HistoryKpiCards({
       {/* ========================================================
           CARD 2: Spread Comercial (Bruto) - [FILA 1: RESULTADO Y COSTOS]
           ======================================================== */}
-      <Card className="relative flex flex-col justify-between p-4 shadow-md">
+      <Card className="relative flex flex-col justify-between p-4 shadow-xs">
         <div>
           {/* Cabecera limpia y técnica con InfoPopover */}
           <div className="flex items-center justify-between">
@@ -224,7 +224,7 @@ export default function HistoryKpiCards({
       {/* ========================================================
           CARD 3: Comisiones Totales - [FILA 1: RESULTADO Y COSTOS]
           ======================================================== */}
-      <Card className="relative flex flex-col justify-between p-4 shadow-md">
+      <Card className="relative flex flex-col justify-between p-4 shadow-xs">
         <div>
           {/* Cabecera limpia y técnica con InfoPopover */}
           <div className="flex items-center justify-between">
@@ -299,7 +299,7 @@ export default function HistoryKpiCards({
       {/* ========================================================
           CARD 4: Volumen Cripto - [FILA 2: TESORERÍA & VOLUMEN]
           ======================================================== */}
-      <Card className="relative flex flex-col justify-between p-4 shadow-md">
+      <Card className="relative flex flex-col justify-between p-4 shadow-xs">
         <div>
           {/* Cabecera limpia y técnica con InfoPopover */}
           <div className="flex items-center justify-between">
@@ -374,7 +374,7 @@ export default function HistoryKpiCards({
       {/* ========================================================
           CARD 5: Flujo de Caja Fiat - [FILA 2: TESORERÍA & VOLUMEN]
           ======================================================== */}
-      <Card className="relative flex flex-col justify-between p-4 shadow-md">
+      <Card className="relative flex flex-col justify-between p-4 shadow-xs">
         <div>
           {/* Cabecera limpia y técnica con InfoPopover */}
           <div className="flex items-center justify-between">
@@ -442,7 +442,7 @@ export default function HistoryKpiCards({
       {/* ========================================================
           CARD 6: Órdenes & Operativa - [FILA 2: TESORERÍA & VOLUMEN]
           ======================================================== */}
-      <Card className="relative flex flex-col justify-between p-4 shadow-md">
+      <Card className="relative flex flex-col justify-between p-4 shadow-xs">
         <div>
           {/* Cabecera limpia y técnica con InfoPopover */}
           <div className="flex items-center justify-between">
@@ -527,3 +527,5 @@ export default function HistoryKpiCards({
     </div>
   );
 }
+
+export default memo(HistoryKpiCards);

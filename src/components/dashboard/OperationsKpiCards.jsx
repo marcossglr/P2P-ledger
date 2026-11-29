@@ -30,7 +30,7 @@ function OperationsKpiCards({
       {/* ========================================================
           CARD 1: Ganancia Neta Hoy (P&L Sintetizada)
           ======================================================== */}
-      <Card className="relative flex flex-col justify-between p-4 shadow-md">
+      <Card className="relative flex flex-col justify-between p-4 shadow-xs">
         <div>
           {/* Cabecera uniforme compacta con InfoPopover */}
           <div className="flex items-center justify-between gap-1">
@@ -87,7 +87,7 @@ function OperationsKpiCards({
       {/* ========================================================
           CARD 2: Spread Promedio & Tasas Ponderadas
           ======================================================== */}
-      <Card className="relative flex flex-col justify-between p-4 shadow-md">
+      <Card className="relative flex flex-col justify-between p-4 shadow-xs">
         <div>
           {/* Cabecera uniforme compacta con InfoPopover */}
           <div className="flex items-center justify-between gap-1">
@@ -149,7 +149,7 @@ function OperationsKpiCards({
       {/* ========================================================
           CARD 3: Volumen Operado Hoy
           ======================================================== */}
-      <Card className="relative flex flex-col justify-between p-4 shadow-md">
+      <Card className="relative flex flex-col justify-between p-4 shadow-xs">
         <div>
           {/* Cabecera uniforme compacta con InfoPopover */}
           <div className="flex items-center justify-between gap-1">
@@ -201,7 +201,7 @@ function OperationsKpiCards({
       {/* ========================================================
           CARD 4: Posición Consolidada Total
           ======================================================== */}
-      <Card className="relative flex flex-col justify-between p-4 shadow-md">
+      <Card className="relative flex flex-col justify-between p-4 shadow-xs">
         <div>
           {/* Cabecera uniforme compacta */}
           <div className="flex items-center justify-between gap-1.5 min-h-[24px]">

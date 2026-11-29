@@ -227,7 +227,7 @@ export default function HistoryOperationsView({
           />
 
           {/* Libro Histórico de Operaciones P2P a Pantalla Completa */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 shadow-xl">
+          <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 shadow-xs [contain:content]">
             <OperationsTable
               orders={paginatedOrders}
               selectedOrder={selectedOrder}

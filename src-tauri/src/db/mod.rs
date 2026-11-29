@@ -31,7 +31,8 @@ pub fn init_database(db_path: &PathBuf) -> Result<Connection> {
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
-         PRAGMA foreign_keys = ON;"
+         PRAGMA foreign_keys = ON;
+         PRAGMA busy_timeout = 5000;"
     )?;
 
     // Estructura completa y fidedigna del modelo de datos

@@ -12,10 +12,35 @@ input[type="number"] {
   -moz-appearance: textfield;
 }
 
-/* Tipografía numérica y financiera */
+/* Tipografía y suavizado de texto de alto rendimiento */
 body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Alineación tabular y variantes estilísticas de Inter aplicadas exclusivamente donde se necesitan datos numéricos y financieros */
+.tabular-nums,
+[class*="tabular-nums"],
+.font-mono,
+table {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11", "tnum";
   font-variant-numeric: tabular-nums;
+}
+
+/* Optimización de aceleración por hardware y scroll suave en Linux WebKitGTK */
+* {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Aislamiento de capas para evitar repintados costosos durante el scroll */
+.gpu-layer {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+.scroll-smooth-fast {
+  scroll-behavior: auto;
+  overscroll-behavior: contain;
 }
 
 /* Modos de Tema Globales */

@@ -8,7 +8,7 @@ export default function TopCounterpartiesCard({
   fmtFiat = (n) => String(n),
 }) {
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 shadow-md">
+    <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 shadow-xs [contain:content]">
       <div className="mb-3 flex items-center justify-between">
         <div>
           <h3 className="text-sm font-bold text-white">Principales Contrapartes</h3>

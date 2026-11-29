@@ -227,12 +227,12 @@ fn sign_query(query: &str, secret: &str) -> String {
 // ---------------------------------------------------------------------------
 // 1. Funding Wallet Balance
 // ---------------------------------------------------------------------------
-pub fn fetch_funding_asset_balance(
-    conn: &Connection,
+pub fn fetch_funding_asset_balance_with_creds(
+    creds: Option<(String, String)>,
     asset: &str,
 ) -> Result<FundingWalletResponse, String> {
-    let (api_key, api_secret) = match get_raw_credentials(conn).map_err(|e| e.to_string())? {
-        Some(creds) => creds,
+    let (api_key, api_secret) = match creds {
+        Some(c) => c,
         None => {
             return Ok(FundingWalletResponse {
                 asset: asset.to_string(),
@@ -310,9 +310,9 @@ pub fn fetch_funding_asset_balance(
 // ---------------------------------------------------------------------------
 // 1.1 Fetch User Active/Published P2P Ads
 // ---------------------------------------------------------------------------
-pub fn fetch_user_p2p_ads(conn: &Connection) -> Result<Vec<P2PUserAd>, String> {
-    let (api_key, api_secret) = match get_raw_credentials(conn).map_err(|e| e.to_string())? {
-        Some(creds) => creds,
+pub fn fetch_user_p2p_ads_with_creds(creds: Option<(String, String)>) -> Result<Vec<P2PUserAd>, String> {
+    let (api_key, api_secret) = match creds {
+        Some(c) => c,
         None => return Ok(Vec::new()),
     };
 
