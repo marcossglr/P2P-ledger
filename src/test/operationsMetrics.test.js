@@ -3,6 +3,7 @@ import {
   fmtFiat,
   fmtUsdt,
   fmtRate,
+  normalizeKpiMetrics,
   computeOperationsMetrics,
   buildDailySummaryText,
 } from '../utils/operationsMetrics';
@@ -144,6 +145,30 @@ describe('operationsMetrics utilities', () => {
       expect(summary).toMatch(/Volumen Operado: .*2.*000,00 USDT \(8 órdenes\)/);
       expect(summary).toContain('Spread: +2.55%');
       expect(summary).toMatch(/Posición Consolidada: .*3.*500,00 USDT/);
+    });
+  });
+
+  describe('normalizeKpiMetrics', () => {
+    it('returns null completionRatePct when there are zero orders', () => {
+      const m = normalizeKpiMetrics({}, []);
+      expect(m.completedOrdersCount).toBe(0);
+      expect(m.cancelledOrdersCount).toBe(0);
+      expect(m.totalOrdersCount).toBe(0);
+      expect(m.completionRatePct).toBeNull();
+    });
+
+    it('falls back to counting only COMPLETED and CANCELLED orders without double counting', () => {
+      const orders = [
+        { order_status: 'COMPLETED' },
+        { order_status: 'COMPLETED' },
+        { order_status: 'CANCELLED' },
+        { order_status: 'IN_PROGRESS' },
+      ];
+      const m = normalizeKpiMetrics({ total_orders: 4 }, orders);
+      expect(m.completedOrdersCount).toBe(2);
+      expect(m.cancelledOrdersCount).toBe(1);
+      expect(m.totalOrdersCount).toBe(3);
+      expect(m.completionRatePct).toBeCloseTo(66.6667, 2);
     });
   });
 });

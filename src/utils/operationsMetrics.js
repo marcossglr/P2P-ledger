@@ -82,19 +82,27 @@ export function normalizeKpiMetrics(stats = {}, orders = []) {
   const netCashFlowFiat = sellFiatTotal - buyFiatTotal;
 
   // 4. Operativa y Conteo de Órdenes
-  const completedOrdersCount = Number(
-    stats.completed_orders ?? stats.total_orders ?? orders?.length ?? 0
-  );
+  const completedOrdersCount =
+    stats.completed_orders != null
+      ? Number(stats.completed_orders)
+      : Array.isArray(orders)
+      ? orders.filter((o) => o?.order_status === 'COMPLETED').length
+      : 0;
   const buyOrdersCount = Number(stats.buy_count || 0);
   const sellOrdersCount = Number(stats.sell_count || 0);
-  const cancelledOrdersCount = Number(stats.cancelled_orders || 0);
+  const cancelledOrdersCount =
+    stats.cancelled_orders != null
+      ? Number(stats.cancelled_orders)
+      : Array.isArray(orders)
+      ? orders.filter((o) => o?.order_status === 'CANCELLED').length
+      : 0;
   const totalOrdersCount = completedOrdersCount + cancelledOrdersCount;
   const completionRatePct =
-    stats.completion_rate_pct != null
+    totalOrdersCount === 0
+      ? null
+      : stats.completion_rate_pct != null
       ? Number(stats.completion_rate_pct)
-      : totalOrdersCount > 0
-      ? (completedOrdersCount / totalOrdersCount) * 100
-      : 100;
+      : (completedOrdersCount / totalOrdersCount) * 100;
   const avgTicketCrypto =
     completedOrdersCount > 0 ? totalCryptoVolume / completedOrdersCount : 0;
 

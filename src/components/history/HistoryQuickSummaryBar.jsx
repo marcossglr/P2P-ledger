@@ -8,6 +8,7 @@ export default function HistoryQuickSummaryBar({
   fiat = 'VES',
   fmtUsdt = (n) => String(n),
   fmtFiat = (n) => String(n),
+  fmtRate = (n) => String(n),
 }) {
   const m = normalizeKpiMetrics(stats, orders);
 
@@ -34,10 +35,10 @@ export default function HistoryQuickSummaryBar({
         <div className="flex items-center gap-1.5">
           <span className="text-slate-400 font-medium">Órdenes:</span>
           <span className="font-semibold text-slate-100 tabular-nums font-mono">
-            {m.totalOrders}
+            {m.completedOrdersCount}
           </span>
           <span className="text-[11px] text-slate-400">
-            ({m.buyCount} compras / {m.sellCount} ventas)
+            ({m.buyOrdersCount} compras / {m.sellOrdersCount} ventas)
           </span>
         </div>
 
@@ -47,12 +48,12 @@ export default function HistoryQuickSummaryBar({
         <div className="hidden md:flex items-center gap-2 text-slate-400">
           <span>Tasa Compra:</span>
           <span className="font-medium text-slate-200 tabular-nums font-mono">
-            {fmtFiat(m.wacBuyPrice)}
+            {m.wacBuy > 0 ? fmtRate(m.wacBuy) : '—'}
           </span>
           <span className="text-slate-600">|</span>
           <span>Tasa Venta:</span>
           <span className="font-medium text-slate-200 tabular-nums font-mono">
-            {fmtFiat(m.wapSellPrice)}
+            {m.wapSell > 0 ? fmtRate(m.wapSell) : '—'}
           </span>
         </div>
       </div>
@@ -78,7 +79,7 @@ export default function HistoryQuickSummaryBar({
             }`}
           >
             {m.netMarginPct > 0.005 ? '+' : ''}
-            {m.netMarginPct.toFixed(2)}%
+            {m.netMarginPct.toFixed(2).replace('.', ',')}%
           </span>
         )}
       </div>

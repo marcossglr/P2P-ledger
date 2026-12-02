@@ -57,10 +57,7 @@ export function useHistoryOperations({
     try {
       const filters = {
         only_today: false,
-        bank_fee_pct: bankFeePct || 0,
       };
-      if (orderType !== 'ALL') filters.order_type = orderType;
-      if (orderStatus !== 'ALL') filters.order_status = orderStatus;
       if (selectedAsset !== 'ALL') filters.asset = selectedAsset;
       if (fiatCurrency) filters.fiat_currency = fiatCurrency;
       if (startDate) filters.start_date = startDate;
@@ -86,7 +83,7 @@ export function useHistoryOperations({
         setLoading(false);
       }
     }
-  }, [orderType, orderStatus, selectedAsset, fiatCurrency, startDate, endDate, bankFeePct]);
+  }, [selectedAsset, fiatCurrency, startDate, endDate]);
 
   useEffect(() => {
     if (!isActive) {

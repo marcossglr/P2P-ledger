@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { ChevronDown, ChevronUp, BookOpen, BarChart3, Users } from 'lucide-react';
 import OrderDetailsModal from '../modals/OrderDetailsModal';
 import OperationsTable from '../common/OperationsTable';
@@ -13,6 +13,10 @@ import {
 import { useHistoryOperations } from '../../hooks/useHistoryOperations';
 import { exportOrdersToCsv } from '../../utils/operationsMetrics';
 import { fmtFiat, fmtUsdt, fmtRate } from '../../utils/formatters';
+
+// Referencias estables vacías para preservar React.memo en componentes hijos
+const EMPTY_STATS = {};
+const EMPTY_ORDERS = [];
 
 export default function HistoryOperationsView({
   isActive = true,
@@ -79,8 +83,8 @@ export default function HistoryOperationsView({
     setOrdersPage(1);
   }, [orderType, orderStatus, fiatCurrency, startDate, endDate, debouncedSearch, sortConfig]);
 
-  const stats = data?.analytics || {};
-  const orders = data?.orders || [];
+  const stats = data?.analytics || EMPTY_STATS;
+  const orders = data?.orders || EMPTY_ORDERS;
 
   // El Libro de Órdenes muestra exclusivamente órdenes cerradas (Completadas y Canceladas);
   // las órdenes IN_PROGRESS se gestionan en el dock flotante global.
@@ -93,8 +97,10 @@ export default function HistoryOperationsView({
 
   const filteredOrders = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase().replace(/^#/, '');
-    if (!q) return closedOrders;
     return closedOrders.filter((o) => {
+      if (orderType !== 'ALL' && o.order_type !== orderType) return false;
+      if (orderStatus !== 'ALL' && o.order_status !== orderStatus) return false;
+      if (!q) return true;
       const orderNum = String(o.order_number || '').toLowerCase();
       const counterparty = String(o.counterparty || '').toLowerCase();
       const payMethod = String(o.pay_method || '').toLowerCase();
@@ -110,7 +116,7 @@ export default function HistoryOperationsView({
         unitPrice.includes(q)
       );
     });
-  }, [closedOrders, debouncedSearch]);
+  }, [closedOrders, orderType, orderStatus, debouncedSearch]);
 
   // Ordenamiento global de todas las operaciones históricas filtradas antes de paginar
   const sortedFilteredOrders = useMemo(() => {
@@ -142,11 +148,15 @@ export default function HistoryOperationsView({
     safeOrdersPage * ordersPageSize
   );
 
-  const fiat = stats.primary_fiat || 'VES';
+  const fiat = stats.primary_fiat || fiatCurrency || 'VES';
 
   // Precisión dinámica según activo (BTC/ETH requieren mayor granularidad)
   const isHighPrecisionAsset = ['BTC', 'ETH'].includes(selectedAsset);
   const cryptoDecimals = isHighPrecisionAsset ? 6 : 2;
+  const fmtCrypto = useCallback(
+    (n) => fmtUsdt(n, cryptoDecimals),
+    [cryptoDecimals]
+  );
 
   const handleSelectDay = (dateStr) => {
     setStartDate(dateStr);
@@ -247,8 +257,9 @@ export default function HistoryOperationsView({
             orders={orders}
             selectedAsset={selectedAsset}
             fiat={fiat}
-            fmtUsdt={fmtUsdt}
+            fmtUsdt={fmtCrypto}
             fmtFiat={fmtFiat}
+            fmtRate={fmtRate}
           />
 
           {/* Libro Histórico de Operaciones P2P a Pantalla Completa */}
@@ -304,7 +315,7 @@ export default function HistoryOperationsView({
             selectedAsset={selectedAsset}
             fiat={fiat}
             orders={orders}
-            fmtUsdt={fmtUsdt}
+            fmtUsdt={fmtCrypto}
             fmtFiat={fmtFiat}
             fmtRate={fmtRate}
           />

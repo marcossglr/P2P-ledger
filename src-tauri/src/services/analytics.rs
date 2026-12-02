@@ -1,5 +1,5 @@
 use chrono::{Local, NaiveDate, TimeZone};
-use rusqlite::Connection;
+use rusqlite::{params_from_iter, types::Value, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -92,7 +92,7 @@ pub struct OperationsAnalytics {
     pub estimated_bank_fees_fiat: f64,
     pub commission_fiat_cost: f64,
     pub cancelled_orders: usize,
-    pub completion_rate_pct: f64,
+    pub completion_rate_pct: Option<f64>,
     pub daily_series: Vec<DailyPerformanceRecord>,
     pub top_counterparties: Vec<TopCounterpartyRecord>,
 }
@@ -142,26 +142,30 @@ pub fn get_operations_data(
                 pay_method, counterparty, reference_note, create_timestamp,
                 order_date, order_status, source, bank_account_id, payment_channel
          FROM binance_orders
-         WHERE fiat_currency = ?1"
+         WHERE fiat_currency = ?"
     );
+    let mut params: Vec<Value> = vec![Value::Text(target_fiat.clone())];
 
     if let Some(ref ot) = order_type_filter {
         if ot == "COMPRA" || ot == "VENTA" {
-            query.push_str(&format!(" AND order_type = '{}'", ot));
+            query.push_str(" AND order_type = ?");
+            params.push(Value::Text(ot.clone()));
         }
     }
 
     if let Some(ref os) = order_status_filter {
-        if os != "ALL" && !os.trim().is_empty() {
-            let clean_os = os.replace("'", "''");
-            query.push_str(&format!(" AND order_status = '{}'", clean_os));
+        let clean_os = os.trim();
+        if clean_os != "ALL" && !clean_os.is_empty() {
+            query.push_str(" AND order_status = ?");
+            params.push(Value::Text(clean_os.to_string()));
         }
     }
 
     if let Some(ref ast) = asset_filter {
-        if ast != "ALL" && !ast.trim().is_empty() {
-            let clean_ast = ast.replace("'", "''");
-            query.push_str(&format!(" AND asset = '{}'", clean_ast));
+        let clean_ast = ast.trim();
+        if clean_ast != "ALL" && !clean_ast.is_empty() {
+            query.push_str(" AND asset = ?");
+            params.push(Value::Text(clean_ast.to_string()));
         }
     }
 
@@ -175,10 +179,13 @@ pub fn get_operations_data(
                     ) {
                         let start_ts = s_loc.timestamp_millis();
                         let end_ts = e_loc.timestamp_millis() + 999;
-                        query.push_str(&format!(
-                            " AND ((create_timestamp >= {0} AND create_timestamp <= {1}) OR (create_timestamp = 0 AND order_date >= '{2} 00:00:00' AND order_date <= '{2} 23:59:59'))",
-                            start_ts, end_ts, server_today
-                        ));
+                        query.push_str(
+                            " AND ((create_timestamp >= ? AND create_timestamp <= ?) OR (create_timestamp = 0 AND order_date >= ? AND order_date <= ?))"
+                        );
+                        params.push(Value::Integer(start_ts));
+                        params.push(Value::Integer(end_ts));
+                        params.push(Value::Text(format!("{} 00:00:00", server_today)));
+                        params.push(Value::Text(format!("{} 23:59:59", server_today)));
                     }
                 }
             }
@@ -187,59 +194,64 @@ pub fn get_operations_data(
         if let Some(ref s_date) = start_date {
             let clean_s = s_date.trim();
             if !clean_s.is_empty() {
+                let start_str = format!("{} 00:00:00", clean_s);
                 if let Ok(sd) = NaiveDate::parse_from_str(clean_s, "%Y-%m-%d") {
                     if let Some(s_dt) = sd.and_hms_opt(0, 0, 0) {
                         if let Some(s_loc) = Local.from_local_datetime(&s_dt).single() {
                             let start_ts = s_loc.timestamp_millis();
-                            let safe_s = clean_s.replace("'", "''");
-                            query.push_str(&format!(
-                                " AND (create_timestamp >= {0} OR (create_timestamp = 0 AND order_date >= '{1} 00:00:00'))",
-                                start_ts, safe_s
-                            ));
+                            query.push_str(
+                                " AND (create_timestamp >= ? OR (create_timestamp = 0 AND order_date >= ?))"
+                            );
+                            params.push(Value::Integer(start_ts));
+                            params.push(Value::Text(start_str));
                         }
                     }
                 } else {
-                    let safe_s = clean_s.replace("'", "''");
-                    query.push_str(&format!(" AND order_date >= '{} 00:00:00'", safe_s));
+                    query.push_str(" AND order_date >= ?");
+                    params.push(Value::Text(start_str));
                 }
             }
         }
         if let Some(ref e_date) = end_date {
             let clean_e = e_date.trim();
             if !clean_e.is_empty() {
+                let end_str = format!("{} 23:59:59", clean_e);
                 if let Ok(ed) = NaiveDate::parse_from_str(clean_e, "%Y-%m-%d") {
                     if let Some(e_dt) = ed.and_hms_opt(23, 59, 59) {
                         if let Some(e_loc) = Local.from_local_datetime(&e_dt).single() {
                             let end_ts = e_loc.timestamp_millis() + 999;
-                            let safe_e = clean_e.replace("'", "''");
-                            query.push_str(&format!(
-                                " AND ((create_timestamp > 0 AND create_timestamp <= {0}) OR (create_timestamp = 0 AND order_date <= '{1} 23:59:59'))",
-                                end_ts, safe_e
-                            ));
+                            query.push_str(
+                                " AND ((create_timestamp > 0 AND create_timestamp <= ?) OR (create_timestamp = 0 AND order_date <= ?))"
+                            );
+                            params.push(Value::Integer(end_ts));
+                            params.push(Value::Text(end_str));
                         }
                     }
                 } else {
-                    let safe_e = clean_e.replace("'", "''");
-                    query.push_str(&format!(" AND order_date <= '{} 23:59:59'", safe_e));
+                    query.push_str(" AND order_date <= ?");
+                    params.push(Value::Text(end_str));
                 }
             }
         }
     }
 
     if let Some(ref s) = search_filter {
-        if !s.trim().is_empty() {
-            let clean = s.replace("'", "''");
-            query.push_str(&format!(
-                " AND (order_number LIKE '%{0}%' OR counterparty LIKE '%{0}%' OR pay_method LIKE '%{0}%')",
-                clean
-            ));
+        let clean = s.trim();
+        if !clean.is_empty() {
+            let pattern = format!("%{}%", clean);
+            query.push_str(
+                " AND (order_number LIKE ? OR counterparty LIKE ? OR pay_method LIKE ?)"
+            );
+            params.push(Value::Text(pattern.clone()));
+            params.push(Value::Text(pattern.clone()));
+            params.push(Value::Text(pattern));
         }
     }
 
     query.push_str(" ORDER BY create_timestamp DESC, id DESC");
 
     let mut stmt = conn.prepare(&query)?;
-    let rows = stmt.query_map([&target_fiat], |row| {
+    let rows = stmt.query_map(params_from_iter(params.iter()), |row| {
         let bank_account_id: Option<i64> = row.get(17)?;
         let payment_channel: Option<String> = row.get(18)?;
         let fiat_amount: f64 = row.get(6)?;
@@ -460,12 +472,9 @@ pub fn compute_analytics_from_orders(orders: &[BinanceOrderRecord]) -> Operation
     };
 
     // Ganancia Neta = Ganancia Bruta (ya efectiva de Binance) MENOS Comisiones Bancarias
+    // En Fiat se resta directamente el costo bancario real en moneda local para evitar distorsión WAC/WAP
     let net_profit_usdt = gross_profit_usdt - bank_fees_usdt;
-    let net_profit_fiat = if wap_sell > 0.0 {
-        net_profit_usdt * wap_sell
-    } else {
-        gross_profit_fiat - total_bank_fees
-    };
+    let net_profit_fiat = gross_profit_fiat - total_bank_fees;
 
     // Construir desglose diario cronológico evitando clonaciones redundantes de strings
     let mut sorted_days: Vec<&String> = daily_map.keys().collect();
@@ -501,11 +510,7 @@ pub fn compute_analytics_from_orders(orders: &[BinanceOrderRecord]) -> Operation
                 0.0
             };
             let d_net_usdt = d_gross_usdt - d_bank_fee_usdt;
-            let d_net_fiat = if d_wap > 0.0 {
-                d_net_usdt * d_wap
-            } else {
-                d_gross_fiat - d.bank_fee_fiat
-            };
+            let d_net_fiat = d_gross_fiat - d.bank_fee_fiat;
 
             daily_series.push(DailyPerformanceRecord {
                 date: d_key.clone(),
@@ -543,48 +548,53 @@ pub fn compute_analytics_from_orders(orders: &[BinanceOrderRecord]) -> Operation
 
     let total_all = completed_orders + cancelled_orders;
     let completion_rate_pct = if total_all > 0 {
-        ((completed_orders as f64 / total_all as f64) * 1000.0).round() / 10.0
+        Some(((completed_orders as f64 / total_all as f64) * 1000.0).round() / 10.0)
     } else {
-        100.0
+        None
     };
 
     let ref_rate = if wac_buy > 0.0 { wac_buy } else if wap_sell > 0.0 { wap_sell } else { 0.0 };
     let commission_fiat_cost = (total_commission_usdt * ref_rate * 100.0).round() / 100.0;
+
+    // Precisión de 6 decimales para montos cripto (soporta BTC/ETH sin truncar a 0.00)
+    let round6 = |v: f64| (v * 1_000_000.0).round() / 1_000_000.0;
+    let round4 = |v: f64| (v * 10_000.0).round() / 10_000.0;
+    let round2 = |v: f64| (v * 100.0).round() / 100.0;
 
     OperationsAnalytics {
         total_orders: orders.len(),
         completed_orders,
         buy_count,
         sell_count,
-        buy_fiat: (buy_fiat * 100.0).round() / 100.0,
-        buy_crypto: (buy_crypto * 100.0).round() / 100.0,
-        sell_fiat: (sell_fiat * 100.0).round() / 100.0,
-        sell_crypto: (sell_crypto * 100.0).round() / 100.0,
-        wac_buy: (wac_buy * 10000.0).round() / 10000.0,
-        wap_sell: (wap_sell * 10000.0).round() / 10000.0,
-        spread_abs: (spread_abs * 10000.0).round() / 10000.0,
-        spread_pct: (spread_pct * 100.0).round() / 100.0,
-        matched_volume_crypto: (matched_volume * 100.0).round() / 100.0,
-        total_commission_usdt: (total_commission_usdt * 10000.0).round() / 10000.0,
-        gross_profit_usdt: (gross_profit_usdt * 100.0).round() / 100.0,
-        gross_profit_fiat: (gross_profit_fiat * 100.0).round() / 100.0,
-        total_bank_fees_fiat: (total_bank_fees * 100.0).round() / 100.0,
-        bank_fees_usdt: (bank_fees_usdt * 100.0).round() / 100.0,
-        net_profit_usdt: (net_profit_usdt * 100.0).round() / 100.0,
-        net_profit_fiat: (net_profit_fiat * 100.0).round() / 100.0,
+        buy_fiat: round2(buy_fiat),
+        buy_crypto: round6(buy_crypto),
+        sell_fiat: round2(sell_fiat),
+        sell_crypto: round6(sell_crypto),
+        wac_buy: round4(wac_buy),
+        wap_sell: round4(wap_sell),
+        spread_abs: round4(spread_abs),
+        spread_pct: round2(spread_pct),
+        matched_volume_crypto: round6(matched_volume),
+        total_commission_usdt: round6(total_commission_usdt),
+        gross_profit_usdt: round6(gross_profit_usdt),
+        gross_profit_fiat: round2(gross_profit_fiat),
+        total_bank_fees_fiat: round2(total_bank_fees),
+        bank_fees_usdt: round6(bank_fees_usdt),
+        net_profit_usdt: round6(net_profit_usdt),
+        net_profit_fiat: round2(net_profit_fiat),
 
         // Campos auxiliares y compatibles para UI
-        wac_buy_price: (wac_buy * 10000.0).round() / 10000.0,
-        wap_sell_price: (wap_sell * 10000.0).round() / 10000.0,
-        buy_fiat_total: (buy_fiat * 100.0).round() / 100.0,
-        sell_fiat_total: (sell_fiat * 100.0).round() / 100.0,
-        total_fiat_volume: ((buy_fiat + sell_fiat) * 100.0).round() / 100.0,
-        buy_usdt_total: (buy_crypto * 100.0).round() / 100.0,
-        sell_usdt_total: (sell_crypto * 100.0).round() / 100.0,
-        total_usdt_volume: ((buy_crypto + sell_crypto) * 100.0).round() / 100.0,
-        matched_usdt_volume: (matched_volume * 100.0).round() / 100.0,
-        net_inventory_usdt: ((buy_crypto - sell_crypto) * 100.0).round() / 100.0,
-        estimated_bank_fees_fiat: (total_bank_fees * 100.0).round() / 100.0,
+        wac_buy_price: round4(wac_buy),
+        wap_sell_price: round4(wap_sell),
+        buy_fiat_total: round2(buy_fiat),
+        sell_fiat_total: round2(sell_fiat),
+        total_fiat_volume: round2(buy_fiat + sell_fiat),
+        buy_usdt_total: round6(buy_crypto),
+        sell_usdt_total: round6(sell_crypto),
+        total_usdt_volume: round6(buy_crypto + sell_crypto),
+        matched_usdt_volume: round6(matched_volume),
+        net_inventory_usdt: round6(buy_crypto - sell_crypto),
+        estimated_bank_fees_fiat: round2(total_bank_fees),
         commission_fiat_cost,
         cancelled_orders,
         completion_rate_pct,
@@ -634,10 +644,11 @@ mod tests {
     fn test_compute_analytics_balanced_cycle() {
         // Compra de 100 USDT a 50 VES/USDT = 5000 VES (sin comisión)
         // Venta de 100 USDT a 52 VES/USDT = 5200 VES (sin comisión)
-        // Pure Spread USDT = 100 * (1 - 50/52) = 3.84615 USDT
-        // Gross Profit USDT = 3.85 USDT, Gross Profit Fiat = 3.84615 * 52 = 200 VES
+        // Pure Spread USDT = 100 * (1 - 50/52) = 3.846154 USDT
+        // Gross Profit Fiat = 3.846154 * 52 = 200 VES
         // Bank fee = 14 VES -> Bank fee USDT = 14 / 50 = 0.28 USDT
-        // Net Profit USDT = 3.84615 - 0.28 = 3.566 USDT -> Net Profit Fiat = 3.566 * 52 = 185.44 VES
+        // Net Profit USDT = 3.846154 - 0.28 = 3.566154 USDT
+        // Net Profit Fiat = 200 - 14 = 186.00 VES (sin distorsión WAC/WAP)
         let orders = vec![
             mock_order("ORD-1", "COMPRA", "COMPLETED", 100.0, 5000.0, 14.0, 0.0),
             mock_order("ORD-2", "VENTA", "COMPLETED", 100.0, 5200.0, 0.0, 0.0),
@@ -654,11 +665,12 @@ mod tests {
         assert_eq!(analytics.spread_abs, 2.0);
         assert_eq!(analytics.spread_pct, 4.0);
         assert_eq!(analytics.matched_volume_crypto, 100.0);
-        assert_eq!(analytics.gross_profit_usdt, 3.85);
+        assert_eq!(analytics.gross_profit_usdt, 3.846154);
         assert_eq!(analytics.gross_profit_fiat, 200.0);
         assert_eq!(analytics.bank_fees_usdt, 0.28);
         assert_eq!(analytics.total_bank_fees_fiat, 14.0);
-        assert_eq!(analytics.net_profit_usdt, 3.57);
+        assert_eq!(analytics.net_profit_usdt, 3.566154);
+        assert_eq!(analytics.net_profit_fiat, 186.0);
     }
 
     #[test]
@@ -712,7 +724,29 @@ mod tests {
         assert_eq!(analytics.wac_buy, 50.0501);
         assert_eq!(analytics.wap_sell, 51.9481);
         assert_eq!(analytics.total_commission_usdt, 0.2);
-        // Spread puro efectivo = 99.9 * (1 - 50.05005 / 51.94805) = 3.649 USDT
-        assert_eq!(analytics.gross_profit_usdt, 3.65);
+        // Spread puro efectivo = 99.9 * (1 - 50.05005 / 51.94805) = 3.649996 USDT
+        assert!((analytics.gross_profit_usdt - 3.65).abs() < 0.001);
+    }
+
+    #[test]
+    fn test_compute_analytics_preserves_high_precision_btc() {
+        let orders = vec![
+            mock_order("BTC-1", "COMPRA", "COMPLETED", 0.0045, 22500.0, 0.0, 0.0),
+            mock_order("BTC-2", "VENTA", "COMPLETED", 0.0045, 23400.0, 0.0, 0.0),
+        ];
+        let analytics = compute_analytics_from_orders(&orders);
+        assert_eq!(analytics.buy_crypto, 0.0045);
+        assert_eq!(analytics.sell_crypto, 0.0045);
+        assert_eq!(analytics.matched_volume_crypto, 0.0045);
+        assert!(analytics.gross_profit_usdt > 0.0001);
+    }
+
+    #[test]
+    fn test_compute_analytics_empty_orders_completion_rate_none() {
+        let analytics = compute_analytics_from_orders(&[]);
+        assert_eq!(analytics.total_orders, 0);
+        assert_eq!(analytics.completed_orders, 0);
+        assert_eq!(analytics.cancelled_orders, 0);
+        assert_eq!(analytics.completion_rate_pct, None);
     }
 }
