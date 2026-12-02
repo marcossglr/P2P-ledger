@@ -3,7 +3,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use crate::db::DbState;
-use crate::services::analytics::{get_operations_data, OperationsDashboard};
+use crate::services::analytics::{get_operations_data, BinanceOrderRecord, OperationsDashboard};
 use crate::services::backups::get_backups_dir;
 
 #[derive(Debug, Deserialize)]
@@ -137,6 +137,58 @@ pub fn get_operations(
     ).map_err(|e| e.to_string())?;
     info!("[Operations] Operaciones cargadas: {} órdenes encontradas", res.orders.len());
     Ok(res)
+}
+
+#[tauri::command]
+pub fn get_in_progress_orders(
+    state: State<'_, DbState>,
+) -> Result<Vec<BinanceOrderRecord>, String> {
+    let conn = state.conn.lock().map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, order_number, adv_no, order_type, asset, fiat_currency,
+                    fiat_amount, crypto_amount, unit_price, commission_usdt,
+                    pay_method, counterparty, reference_note, create_timestamp,
+                    order_date, order_status, source, bank_account_id, payment_channel
+             FROM binance_orders
+             WHERE order_status = 'IN_PROGRESS'
+             ORDER BY create_timestamp DESC, id DESC",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(BinanceOrderRecord {
+                id: row.get(0)?,
+                order_number: row.get(1)?,
+                adv_no: row.get(2)?,
+                order_type: row.get(3)?,
+                asset: row.get(4)?,
+                fiat_currency: row.get(5)?,
+                fiat_amount: row.get(6)?,
+                crypto_amount: row.get(7)?,
+                unit_price: row.get(8)?,
+                commission_usdt: row.get(9)?,
+                pay_method: row.get(10)?,
+                counterparty: row.get(11)?,
+                reference_note: row.get(12)?,
+                create_timestamp: row.get(13)?,
+                order_date: row.get(14)?,
+                order_status: row.get(15)?,
+                source: row.get(16)?,
+                bank_account_id: row.get(17)?,
+                payment_channel: row.get(18)?,
+                bank_fee_fiat: 0.0,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut orders = Vec::new();
+    for r in rows {
+        orders.push(r.map_err(|e| e.to_string())?);
+    }
+
+    Ok(orders)
 }
 
 #[tauri::command]

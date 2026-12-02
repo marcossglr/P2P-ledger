@@ -431,8 +431,215 @@ pub fn fetch_user_p2p_ads_with_creds(creds: Option<(String, String)>) -> Result<
 }
 
 // ---------------------------------------------------------------------------
-// 2. Fetch C2C Orders Range
+// 2. Merchant API Helpers & Fetch C2C Orders Range
 // ---------------------------------------------------------------------------
+
+pub fn is_unmasked_nickname(nick: &str) -> bool {
+    let trimmed = nick.trim();
+    !trimmed.is_empty() && trimmed != "-" && !trimmed.contains('*')
+}
+
+pub fn extract_merchant_counterparty(item: &serde_json::Value) -> Option<String> {
+    let trade_type = item
+        .get("tradeType")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_uppercase();
+
+    let candidate = match trade_type.as_str() {
+        "BUY" => item.get("sellerNickname").and_then(|v| v.as_str()),
+        "SELL" => item.get("buyerNickname").and_then(|v| v.as_str()),
+        _ => None,
+    };
+
+    candidate
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s != "-")
+}
+
+fn check_merchant_api_response(status: reqwest::StatusCode, raw_body: &str) -> Result<serde_json::Value, String> {
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        return Err(
+            "Acceso denegado por Binance Merchant API (HTTP 401/403). P2P Ledger requiere una cuenta de Comerciante P2P Verificado con API Key válida y permisos de lectura."
+                .to_string(),
+        );
+    }
+
+    if !status.is_success() {
+        let lower = raw_body.to_lowercase();
+        if lower.contains("merchant") || lower.contains("not authorized") || lower.contains("permission") || lower.contains("-2015") {
+            return Err(format!(
+                "Binance Merchant API rechazó las credenciales. Verifica que tu cuenta sea Comerciante P2P Verificado y que la API Key tenga permisos de lectura (Enable Reading). Detalle: {}",
+                raw_body
+            ));
+        }
+        return Err(format!("Binance Merchant API Error ({}): {}", status.as_u16(), raw_body));
+    }
+
+    let json_data: serde_json::Value = serde_json::from_str(raw_body)
+        .map_err(|e| format!("Error parseando respuesta de Binance Merchant API: {}", e))?;
+
+    let code = json_data.get("code").and_then(|v| v.as_str()).unwrap_or("");
+    let success = json_data.get("success").and_then(|v| v.as_bool()).unwrap_or(code == "000000");
+
+    if !success || (!code.is_empty() && code != "000000") {
+        let msg = json_data
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Sin detalle");
+        return Err(format!(
+            "Binance Merchant API no autorizó la consulta (código {}: {}). Esta aplicación requiere una cuenta de Comerciante P2P Verificado.",
+            if code.is_empty() { "desconocido" } else { code },
+            msg
+        ));
+    }
+
+    Ok(json_data)
+}
+
+fn post_merchant_c2c(
+    client: &reqwest::blocking::Client,
+    api_key: &str,
+    api_secret: &str,
+    path: &str,
+    body: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let ts = current_timestamp_ms();
+    let query_str = format!("timestamp={}&recvWindow=10000", ts);
+    let signature = sign_query(&query_str, api_secret);
+    let url = format!("{}{}?{}&signature={}", BINANCE_BASE_URL, path, query_str, signature);
+
+    let resp = client
+        .post(&url)
+        .header("X-MBX-APIKEY", api_key)
+        .header("Content-Type", "application/json")
+        .header("User-Agent", "P2PLedgerDesktop/1.0")
+        .header("clientType", "WEB")
+        .json(body)
+        .send()
+        .map_err(|e| format!("Error conectando a Binance Merchant API: {}", e))?;
+
+    let status = resp.status();
+    let raw_body = resp.text().unwrap_or_default();
+    check_merchant_api_response(status, &raw_body)
+}
+
+pub fn verify_merchant_api_access(
+    client: &reqwest::blocking::Client,
+    api_key: &str,
+    api_secret: &str,
+) -> Result<(), String> {
+    let body = serde_json::json!({
+        "page": 1,
+        "rows": 1
+    });
+    post_merchant_c2c(client, api_key, api_secret, "/sapi/v1/c2c/orderMatch/listOrders", &body)?;
+    Ok(())
+}
+
+pub fn verify_merchant_credentials(api_key: &str, api_secret: &str) -> Result<(), String> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| e.to_string())?;
+    verify_merchant_api_access(&client, api_key, api_secret)
+}
+
+fn fetch_merchant_nicknames_window(
+    client: &reqwest::blocking::Client,
+    api_key: &str,
+    api_secret: &str,
+    start_ms: i64,
+    end_ms: i64,
+) -> Result<HashMap<String, String>, String> {
+    let mut nicknames: HashMap<String, String> = HashMap::new();
+    let mut page: usize = 1;
+    let mut fetched_total: usize = 0;
+    let mut expected_page_size: usize = 20;
+
+    loop {
+        let body = serde_json::json!({
+            "page": page,
+            "rows": 50,
+            "startDate": start_ms,
+            "endDate": end_ms
+        });
+
+        let json_data = post_merchant_c2c(
+            client,
+            api_key,
+            api_secret,
+            "/sapi/v1/c2c/orderMatch/listOrders",
+            &body,
+        )?;
+
+        let total = json_data.get("total").and_then(|v| v.as_u64()).map(|n| n as usize);
+        let items = json_data.get("data").and_then(|v| v.as_array());
+
+        let Some(items_array) = items else {
+            break;
+        };
+
+        if items_array.is_empty() {
+            break;
+        }
+
+        if page == 1 {
+            expected_page_size = items_array.len().max(1);
+        }
+
+        for item in items_array {
+            let order_no = item.get("orderNumber").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if order_no.is_empty() {
+                continue;
+            }
+            if let Some(full_nick) = extract_merchant_counterparty(item) {
+                nicknames.insert(order_no.to_string(), full_nick);
+            }
+        }
+
+        fetched_total += items_array.len();
+
+        if let Some(t) = total {
+            if fetched_total >= t {
+                break;
+            }
+        }
+
+        if items_array.len() < expected_page_size || page >= 500 {
+            break;
+        }
+
+        page += 1;
+        std::thread::sleep(std::time::Duration::from_millis(120));
+    }
+
+    Ok(nicknames)
+}
+
+fn fetch_merchant_order_detail_nickname(
+    client: &reqwest::blocking::Client,
+    api_key: &str,
+    api_secret: &str,
+    order_number: &str,
+) -> Option<String> {
+    let body = serde_json::json!({
+        "adOrderNo": order_number
+    });
+    let json_data = post_merchant_c2c(
+        client,
+        api_key,
+        api_secret,
+        "/sapi/v1/c2c/orderMatch/getUserOrderDetail",
+        &body,
+    )
+    .ok()?;
+
+    let data = json_data.get("data")?;
+    extract_merchant_counterparty(data)
+}
+
 pub fn fetch_c2c_orders_range<F>(
     api_key: &str,
     api_secret: &str,
@@ -447,6 +654,9 @@ where
         .timeout(std::time::Duration::from_secs(15))
         .build()
         .map_err(|e| e.to_string())?;
+
+    // Validar acceso de Comerciante P2P Verificado (Merchant API) antes de iniciar la descarga
+    verify_merchant_api_access(&client, api_key, api_secret)?;
 
     let window_ms: i64 = 15 * 24 * 60 * 60 * 1000;
     let mut normalized_orders: HashMap<String, NormalizedC2cOrder> = HashMap::new();
@@ -475,6 +685,8 @@ where
             start_date_str, end_date_str
         );
         on_progress(current_window, total_windows, normalized_orders.len(), &msg);
+
+        let mut window_order_numbers: Vec<String> = Vec::new();
 
         for trade_type in &["BUY", "SELL"] {
             let mut page = 1;
@@ -537,6 +749,7 @@ where
                     let unit_price = item.get("unitPrice").and_then(|v| v.as_str()).and_then(|s| s.parse().ok()).unwrap_or(0.0);
                     let commission = item.get("commission").and_then(|v| v.as_str()).and_then(|s| s.parse().ok()).unwrap_or(0.0);
 
+                    window_order_numbers.push(order_no.to_string());
                     normalized_orders.insert(
                         order_no.to_string(),
                         NormalizedC2cOrder {
@@ -566,6 +779,46 @@ where
                 page += 1;
                 // Pequeña pausa amigable para ceder CPU al sistema (Fedora / GNOME)
                 std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+        }
+
+        // Enriquecer con los nicks completos sin enmascarar vía Merchant API (listOrders)
+        if !window_order_numbers.is_empty() {
+            let nick_msg = format!(
+                "Resolviendo nicks completos de contrapartes ({} al {})...",
+                start_date_str, end_date_str
+            );
+            on_progress(current_window, total_windows, normalized_orders.len(), &nick_msg);
+
+            let merchant_nicks = fetch_merchant_nicknames_window(
+                &client,
+                api_key,
+                api_secret,
+                cur_start,
+                cur_end,
+            )?;
+
+            let mut detail_fallback_count = 0usize;
+            for ord_no in &window_order_numbers {
+                if let Some(full_nick) = merchant_nicks.get(ord_no) {
+                    if let Some(ord) = normalized_orders.get_mut(ord_no) {
+                        ord.counterparty = full_nick.clone();
+                    }
+                } else if detail_fallback_count < 25 {
+                    let needs_detail = normalized_orders
+                        .get(ord_no)
+                        .map(|o| !is_unmasked_nickname(&o.counterparty))
+                        .unwrap_or(false);
+                    if needs_detail {
+                        detail_fallback_count += 1;
+                        if let Some(full_nick) = fetch_merchant_order_detail_nickname(&client, api_key, api_secret, ord_no) {
+                            if let Some(ord) = normalized_orders.get_mut(ord_no) {
+                                ord.counterparty = full_nick;
+                            }
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                }
             }
         }
 
@@ -709,8 +962,13 @@ pub fn save_orders_batch(
                     fiat_amount = ?2,
                     crypto_amount = ?3,
                     unit_price = ?4,
-                    commission_usdt = ?5
-                 WHERE order_number = ?6",
+                    commission_usdt = ?5,
+                    counterparty = CASE
+                        WHEN ?6 != '' AND ?6 != '-' AND instr(?6, '*') = 0 THEN ?6
+                        WHEN counterparty IS NULL OR counterparty = '' OR counterparty = '-' THEN ?6
+                        ELSE counterparty
+                    END
+                 WHERE order_number = ?7",
             )
             .map_err(|e| e.to_string())?;
 
@@ -737,6 +995,7 @@ pub fn save_orders_batch(
                     ord.crypto_amount,
                     ord.unit_price,
                     ord.commission_usdt,
+                    ord.counterparty,
                     ord.order_number,
                 ]);
                 if res.is_ok() {
@@ -1193,4 +1452,129 @@ pub fn fetch_binance_crypto_assets(fiat: &str) -> Result<Vec<BinanceCryptoAsset>
     }
 
     Ok(fallback)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_merchant_counterparty_buy_and_sell() {
+        let buy_item = serde_json::json!({
+            "tradeType": "BUY",
+            "buyerNickname": "merchant_me",
+            "sellerNickname": "User-870e3"
+        });
+        assert_eq!(
+            extract_merchant_counterparty(&buy_item),
+            Some("User-870e3".to_string())
+        );
+
+        let sell_item = serde_json::json!({
+            "tradeType": "SELL",
+            "buyerNickname": "AriannaSL",
+            "sellerNickname": "merchant_me"
+        });
+        assert_eq!(
+            extract_merchant_counterparty(&sell_item),
+            Some("AriannaSL".to_string())
+        );
+
+        let empty_item = serde_json::json!({
+            "tradeType": "SELL",
+            "buyerNickname": "  ",
+            "sellerNickname": "merchant_me"
+        });
+        assert_eq!(extract_merchant_counterparty(&empty_item), None);
+    }
+
+    #[test]
+    fn test_is_unmasked_nickname() {
+        assert!(is_unmasked_nickname("User-870e3"));
+        assert!(is_unmasked_nickname("AriannaSL"));
+        assert!(!is_unmasked_nickname("Use***"));
+        assert!(!is_unmasked_nickname("Ari***"));
+        assert!(!is_unmasked_nickname("-"));
+        assert!(!is_unmasked_nickname("   "));
+    }
+
+    #[test]
+    fn test_save_orders_batch_heals_masked_counterparty_without_downgrading() {
+        let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        conn.execute_batch(
+            "CREATE TABLE bank_accounts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL
+            );
+            CREATE TABLE binance_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_number TEXT UNIQUE NOT NULL,
+                adv_no TEXT,
+                order_type TEXT NOT NULL,
+                asset TEXT DEFAULT 'USDT',
+                fiat_currency TEXT DEFAULT 'VES',
+                fiat_amount REAL DEFAULT 0.0,
+                crypto_amount REAL DEFAULT 0.0,
+                unit_price REAL DEFAULT 0.0,
+                commission_usdt REAL DEFAULT 0.0,
+                pay_method TEXT,
+                counterparty TEXT,
+                create_timestamp INTEGER DEFAULT 0,
+                order_date TEXT,
+                order_status TEXT DEFAULT 'COMPLETED',
+                source TEXT DEFAULT 'API',
+                bank_account_id INTEGER
+            );",
+        )
+        .expect("schema");
+
+        let masked_order = NormalizedC2cOrder {
+            order_number: "ORD-1".to_string(),
+            adv_no: "ADV-1".to_string(),
+            order_type: "COMPRA".to_string(),
+            asset: "USDT".to_string(),
+            fiat_currency: "VES".to_string(),
+            fiat_amount: 1000.0,
+            crypto_amount: 10.0,
+            unit_price: 100.0,
+            commission_usdt: 0.0,
+            pay_method: "Banesco".to_string(),
+            counterparty: "Use***".to_string(),
+            create_timestamp: 1700000000000,
+            order_date: "2026-01-01T00:00:00Z".to_string(),
+            order_status: "COMPLETED".to_string(),
+            source: "API".to_string(),
+        };
+
+        save_orders_batch(&conn, &[masked_order.clone()], 1700000000000, 1700000001000, "FULL_180D")
+            .expect("initial save");
+
+        // 1. Incoming unmasked nick heals the masked nick
+        let mut healed_order = masked_order.clone();
+        healed_order.counterparty = "User-870e3".to_string();
+        save_orders_batch(&conn, &[healed_order], 1700000000000, 1700000001000, "INCREMENTAL")
+            .expect("heal save");
+
+        let cp_after_heal: String = conn
+            .query_row(
+                "SELECT counterparty FROM binance_orders WHERE order_number = 'ORD-1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query healed");
+        assert_eq!(cp_after_heal, "User-870e3");
+
+        // 2. Incoming masked nick does NOT overwrite the already-unmasked nick
+        save_orders_batch(&conn, &[masked_order], 1700000000000, 1700000001000, "INCREMENTAL")
+            .expect("preserve save");
+
+        let cp_after_masked: String = conn
+            .query_row(
+                "SELECT counterparty FROM binance_orders WHERE order_number = 'ORD-1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query preserved");
+        assert_eq!(cp_after_masked, "User-870e3");
+    }
 }

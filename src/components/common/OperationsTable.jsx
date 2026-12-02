@@ -155,15 +155,20 @@ const TableToolbar = memo(function TableToolbar({
   onTableSearchChange,
   onClearSearch,
 }) {
-  const statusTabs = useMemo(
-    () => [
-      { id: 'ALL', label: `Todos (${stats.all_orders_count ?? ordersCount})` },
-      { id: 'COMPLETED', label: `Completadas (${stats.completed_orders ?? stats.total_orders ?? 0})` },
-      { id: 'IN_PROGRESS', label: `En Proceso (${stats.in_progress_orders ?? 0})` },
-      { id: 'CANCELLED', label: `Canceladas (${stats.cancelled_orders ?? 0})` },
-    ],
-    [stats, ordersCount]
-  );
+  const statusTabs = useMemo(() => {
+    const completedCount = stats.completed_orders ?? stats.total_orders ?? 0;
+    const cancelledCount = stats.cancelled_orders ?? 0;
+    const closedTotal =
+      stats.completed_orders !== undefined || stats.cancelled_orders !== undefined
+        ? completedCount + cancelledCount
+        : ordersCount;
+
+    return [
+      { id: 'ALL', label: `Todos (${closedTotal})` },
+      { id: 'COMPLETED', label: `Completadas (${completedCount})` },
+      { id: 'CANCELLED', label: `Canceladas (${cancelledCount})` },
+    ];
+  }, [stats, ordersCount]);
 
   const getOrderTypeVariant = useCallback((id, isActive) => {
     if (!isActive) return 'text-slate-400 hover:text-slate-200';

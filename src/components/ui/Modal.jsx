@@ -54,7 +54,7 @@ export default function Modal({
       }}
     >
       <div
-        className={`w-full ${maxWidth} rounded-2xl border border-slate-800 bg-slate-900/95 p-5 shadow-2xl text-slate-100 flex flex-col max-h-[90vh] my-auto animate-in zoom-in-95 duration-150 ${className}`}
+        className={`w-full ${maxWidth} rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-2xl text-slate-100 flex flex-col max-h-[90vh] my-auto animate-in zoom-in-95 duration-150 ${className}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Encabezado */}

@@ -181,6 +181,13 @@ export const operationsApi = {
     return { orders: [], analytics: {}, total_stored_orders: 0 };
   },
 
+  getInProgressOrders: async () => {
+    if (isTauriDesktop()) {
+      return await invoke('get_in_progress_orders');
+    }
+    return [];
+  },
+
   seedDemo: async () => {
     if (isTauriDesktop()) {
       return await invoke('seed_demo_operations');

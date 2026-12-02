@@ -21,6 +21,7 @@ use commands::banks::{
 use commands::operations::{
     get_system_health,
     get_operations,
+    get_in_progress_orders,
     update_payment_channel,
     seed_demo_operations,
     clear_operations,
@@ -116,6 +117,7 @@ fn main() {
             // Operations & analytics
             get_system_health,
             get_operations,
+            get_in_progress_orders,
             update_payment_channel,
             seed_demo_operations,
             clear_operations,

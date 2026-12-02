@@ -76,7 +76,7 @@ export default function BinanceApiModal({
       total_windows: 1,
       percent: 5,
       orders_found: 0,
-      message: 'Conectando con Binance...',
+      message: 'Verificando acceso de Comerciante P2P en Binance...',
     });
 
     try {
@@ -190,13 +190,19 @@ export default function BinanceApiModal({
       maxWidth="max-w-lg"
     >
       <form id="binance-api-form" onSubmit={handleConnectAndSync} className="space-y-4">
-        {/* Aviso de Privacidad / Seguridad */}
+        {/* Aviso de Privacidad / Requisito de Comerciante Verificado */}
         <div className="flex items-start gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3.5 text-xs text-slate-300">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-          <div>
-            <span className="font-semibold text-emerald-300">Privacidad 100% Local:</span> Tus llaves se almacenan
-            únicamente en tu disco local con permisos restringidos. Solo se requiere una API Key con permiso de{' '}
-            <strong className="text-white">Lectura (Enable Reading)</strong>.
+          <div className="space-y-1">
+            <div>
+              <span className="font-semibold text-emerald-300">Exclusivo Comerciantes P2P Verificados:</span>{' '}
+              Requiere una cuenta con acceso a la <strong className="text-white">Binance Merchant API</strong>{' '}
+              (permite resolver nicks completos de contrapartes y tus anuncios activos).
+            </div>
+            <div className="text-slate-400">
+              Tus llaves se almacenan 100% en tu disco local y solo requieren permiso de{' '}
+              <strong className="text-slate-200">Lectura (Enable Reading)</strong>.
+            </div>
           </div>
         </div>
 

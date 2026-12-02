@@ -56,15 +56,26 @@ pub fn get_binance_config(state: State<'_, DbState>) -> Result<BinanceConfigResp
 }
 
 #[tauri::command]
-pub fn save_binance_config(
+pub async fn save_binance_config(
     payload: CredentialsPayload,
     state: State<'_, DbState>,
 ) -> Result<BinanceConfigResponse, String> {
-    let conn = state.conn.lock().map_err(|e| e.to_string())?;
-    if payload.api_key.trim().is_empty() || payload.api_secret.trim().is_empty() {
+    let k = payload.api_key.trim().to_string();
+    let s = payload.api_secret.trim().to_string();
+    if k.is_empty() || s.is_empty() {
         return Err("API Key y Secret Key son obligatorias".to_string());
     }
-    save_config(&conn, payload.api_key.trim(), payload.api_secret.trim()).map_err(|e| e.to_string())?;
+
+    let k_verify = k.clone();
+    let s_verify = s.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::services::binance::verify_merchant_credentials(&k_verify, &s_verify)
+    })
+    .await
+    .map_err(|e| format!("Error validando credenciales de comerciante: {}", e))??;
+
+    let conn = state.conn.lock().map_err(|e| e.to_string())?;
+    save_config(&conn, &k, &s).map_err(|e| e.to_string())?;
     get_saved_config(&conn).map_err(|e| e.to_string())
 }
 
@@ -131,13 +142,17 @@ pub async fn sync_binance_orders(
 
     let force_full = payload.force_full_180d.unwrap_or(false) || payload.force_full_90d.unwrap_or(false);
 
+    let has_new_credentials = matches!(
+        (&payload.api_key, &payload.api_secret),
+        (Some(k), Some(s)) if !k.trim().is_empty() && !s.trim().is_empty()
+    );
+
     // 1. Obtener credenciales y rango sin retener el Mutex durante la llamada HTTP
     let (api_key, api_secret, start_ms, sync_mode) = {
         let conn = state.conn.lock().map_err(|e| e.to_string())?;
 
         let (k, s) = if let (Some(k), Some(s)) = (&payload.api_key, &payload.api_secret) {
             if !k.trim().is_empty() && !s.trim().is_empty() {
-                save_config(&conn, k.trim(), s.trim()).map_err(|e| e.to_string())?;
                 (k.trim().to_string(), s.trim().to_string())
             } else {
                 return Err("Credenciales de API vacías".to_string());
@@ -180,9 +195,37 @@ pub async fn sync_binance_orders(
             total_windows: 1,
             percent: 5,
             orders_found: 0,
-            message: "Conectando con Binance P2P...".to_string(),
+            message: "Verificando acceso de Comerciante P2P en Binance...".to_string(),
         },
     );
+
+    if has_new_credentials {
+        let k_verify = api_key.clone();
+        let s_verify = api_secret.clone();
+        let verify_res = tauri::async_runtime::spawn_blocking(move || {
+            crate::services::binance::verify_merchant_credentials(&k_verify, &s_verify)
+        })
+        .await
+        .map_err(|e| format!("Error validando credenciales de comerciante: {}", e))?;
+
+        if let Err(err) = verify_res {
+            let _ = app.emit(
+                "binance-sync-progress",
+                &SyncProgressEvent {
+                    stage: "ERROR".to_string(),
+                    current_window: 0,
+                    total_windows: 1,
+                    percent: 0,
+                    orders_found: 0,
+                    message: err.clone(),
+                },
+            );
+            return Err(err);
+        }
+
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        save_config(&conn, &api_key, &api_secret).map_err(|e| e.to_string())?;
+    }
 
     // 2. Descargar órdenes en un hilo secundario sin retener el Mutex de la base de datos
     let end_ms = crate::services::binance::current_timestamp_ms() as i64;

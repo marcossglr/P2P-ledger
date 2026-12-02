@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ChevronDown, ChevronUp, BookOpen, BarChart3 } from 'lucide-react';
+import { ChevronDown, ChevronUp, BookOpen, BarChart3, Users } from 'lucide-react';
 import OrderDetailsModal from '../modals/OrderDetailsModal';
 import OperationsTable from '../common/OperationsTable';
 import {
   OperationsFilterBar,
   HistoryKpiCards,
   DailyPerformanceTable,
-  TopCounterpartiesCard,
+  CounterpartiesTable,
+  aggregateCounterparties,
   HistoryQuickSummaryBar,
 } from '../history';
 import { useHistoryOperations } from '../../hooks/useHistoryOperations';
@@ -69,7 +70,7 @@ export default function HistoryOperationsView({
   // Control para colapsar/expandir el desglose multi-día
   const [showDailyBreakdown, setShowDailyBreakdown] = useState(true);
 
-  // Sub-pestaña activa en la vista de operaciones: 'analytics' (Rendimiento & Métricas) u 'orders' (Libro de Órdenes)
+  // Sub-pestaña activa en la vista de operaciones: 'analytics' (Rendimiento & Métricas), 'orders' (Libro de Órdenes) o 'counterparties' (Contrapartes)
   const [activeTab, setActiveTab] = useState('analytics');
 
   // Reiniciar páginas al cambiar filtros, búsqueda de tabla o criterio de orden
@@ -81,10 +82,19 @@ export default function HistoryOperationsView({
   const stats = data?.analytics || {};
   const orders = data?.orders || [];
 
+  // El Libro de Órdenes muestra exclusivamente órdenes cerradas (Completadas y Canceladas);
+  // las órdenes IN_PROGRESS se gestionan en el dock flotante global.
+  const closedOrders = useMemo(
+    () => orders.filter((o) => o.order_status !== 'IN_PROGRESS'),
+    [orders]
+  );
+
+  const counterparties = useMemo(() => aggregateCounterparties(closedOrders), [closedOrders]);
+
   const filteredOrders = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase().replace(/^#/, '');
-    if (!q) return orders;
-    return orders.filter((o) => {
+    if (!q) return closedOrders;
+    return closedOrders.filter((o) => {
       const orderNum = String(o.order_number || '').toLowerCase();
       const counterparty = String(o.counterparty || '').toLowerCase();
       const payMethod = String(o.pay_method || '').toLowerCase();
@@ -100,7 +110,7 @@ export default function HistoryOperationsView({
         unitPrice.includes(q)
       );
     });
-  }, [orders, debouncedSearch]);
+  }, [closedOrders, debouncedSearch]);
 
   // Ordenamiento global de todas las operaciones históricas filtradas antes de paginar
   const sortedFilteredOrders = useMemo(() => {
@@ -201,6 +211,21 @@ export default function HistoryOperationsView({
               {sortedFilteredOrders.length}
             </span>
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('counterparties')}
+            className={`inline-flex h-6 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all ${
+              activeTab === 'counterparties'
+                ? 'bg-amber-500/20 text-amber-300 font-semibold shadow-xs'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span>Contrapartes</span>
+            <span className="ml-1 rounded-md bg-slate-800/80 px-1.5 py-0.2 text-[10px] font-mono tabular-nums text-slate-300">
+              {counterparties.length}
+            </span>
+          </button>
         </div>
 
         {/* Resumen de contexto rápido */}
@@ -239,7 +264,7 @@ export default function HistoryOperationsView({
               orderStatus={orderStatus}
               onOrderStatusChange={setOrderStatus}
               stats={stats}
-              ordersCount={orders.length}
+              ordersCount={closedOrders.length}
               tableSearch={tableSearch}
               onTableSearchChange={setTableSearch}
               onClearSearch={() => setTableSearch('')}
@@ -284,8 +309,8 @@ export default function HistoryOperationsView({
             fmtRate={fmtRate}
           />
 
-          {/* Desglose Diario de Arbitraje & Principales Contrapartes */}
-          {stats.daily_series && stats.daily_series.length > 1 ? (
+          {/* Desglose Diario de Arbitraje a Ancho Completo */}
+          {stats.daily_series && stats.daily_series.length > 1 && (
             <div className="space-y-2">
               <div className="flex items-center justify-between px-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -305,51 +330,46 @@ export default function HistoryOperationsView({
               </div>
 
               {showDailyBreakdown && (
-                <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
-                  {/* Tabla de Rendimiento Diario */}
-                  <DailyPerformanceTable
-                    dailySeries={stats.daily_series}
-                    fiat={fiat}
-                    startDate={startDate}
-                    endDate={endDate}
-                    onSelectDate={(dateStr) => {
-                      handleSelectDay(dateStr);
-                      setActiveTab('orders');
-                    }}
-                    onResetDates={() => applyDatePreset('ALL')}
-                    dailyPage={dailyPage}
-                    dailyPageSize={dailyPageSize}
-                    onPageChange={setDailyPage}
-                    onPageSizeChange={setDailyPageSize}
-                    fmtUsdt={fmtUsdt}
-                    fmtFiat={fmtFiat}
-                    fmtRate={fmtRate}
-                  />
-
-                  {/* Principales Contrapartes */}
-                  <TopCounterpartiesCard
-                    counterparties={stats.top_counterparties}
-                    fiat={fiat}
-                    fmtUsdt={fmtUsdt}
-                    fmtFiat={fmtFiat}
-                  />
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
-              {stats.top_counterparties && stats.top_counterparties.length > 0 && (
-                <div className="lg:col-span-3">
-                  <TopCounterpartiesCard
-                    counterparties={stats.top_counterparties}
-                    fiat={fiat}
-                    fmtUsdt={fmtUsdt}
-                    fmtFiat={fmtFiat}
-                  />
-                </div>
+                <DailyPerformanceTable
+                  dailySeries={stats.daily_series}
+                  fiat={fiat}
+                  startDate={startDate}
+                  endDate={endDate}
+                  onSelectDate={(dateStr) => {
+                    handleSelectDay(dateStr);
+                    setActiveTab('orders');
+                  }}
+                  onResetDates={() => applyDatePreset('ALL')}
+                  dailyPage={dailyPage}
+                  dailyPageSize={dailyPageSize}
+                  onPageChange={setDailyPage}
+                  onPageSizeChange={setDailyPageSize}
+                  fmtUsdt={fmtUsdt}
+                  fmtFiat={fmtFiat}
+                  fmtRate={fmtRate}
+                />
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {/* PESTAÑA 3: DIRECTORIO DE CONTRAPARTES */}
+      {activeTab === 'counterparties' && (
+        <div className="space-y-3">
+          <CounterpartiesTable
+            counterparties={counterparties}
+            selectedAsset={selectedAsset}
+            fiat={fiat}
+            cryptoDecimals={cryptoDecimals}
+            loading={loading}
+            onSelectCounterparty={(cpName) => {
+              setTableSearch(cpName);
+              setActiveTab('orders');
+            }}
+            fmtUsdt={fmtUsdt}
+            fmtFiat={fmtFiat}
+          />
         </div>
       )}
 

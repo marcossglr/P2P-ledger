@@ -10,7 +10,9 @@ import {
 import OperationsDashboard from './components/views/OperationsDashboard';
 import AppHeader from './components/layout/AppHeader';
 import OnboardingBanner from './components/layout/OnboardingBanner';
+import ActiveOrdersFloatingDock from './components/common/ActiveOrdersFloatingDock';
 import { useAppLifecycle } from './hooks/useAppLifecycle';
+import { useActiveOrders } from './hooks/useActiveOrders';
 import { playCompletedTradeSound } from './utils/audioAlerts';
 
 // Carga diferida (code-splitting) de vistas secundarias y modales de configuración
@@ -140,6 +142,13 @@ export default function App() {
     deleteWorkspace,
   } = useWorkspaces({
     onWorkspaceSwitched: handleWorkspaceSwitched,
+  });
+
+  // Órdenes activas (IN_PROGRESS) visibles de forma flotante en toda la aplicación
+  const { activeOrders } = useActiveOrders({
+    refreshTrigger,
+    activeWorkspaceId,
+    inProgressHint: Number(health?.stored_in_progress_orders || 0),
   });
 
   useEffect(() => {
@@ -370,9 +379,23 @@ export default function App() {
         )}
       </main>
 
-      {/* Notificación Toast Flotante */}
+      {/* Dock Flotante Global de Órdenes en Proceso */}
+      <ActiveOrdersFloatingDock
+        orders={activeOrders}
+        isSyncing={isSyncingBg}
+        onTriggerSync={
+          health.binance_api_configured
+            ? () => {
+                runIncrementalSync(false);
+                setRefreshTrigger((prev) => prev + 1);
+              }
+            : undefined
+        }
+      />
+
+      {/* Notificación Toast Flotante (esquina inferior izquierda para no solapar el dock de órdenes activas) */}
       {syncToast && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-emerald-300 shadow-xl shadow-slate-950/80">
+        <div className="fixed bottom-5 left-5 z-50 flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-emerald-300 shadow-xl shadow-slate-950/80">
           <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
           <span>{syncToast}</span>
         </div>
