@@ -147,8 +147,8 @@ pub async fn sync_binance_orders(
         (Some(k), Some(s)) if !k.trim().is_empty() && !s.trim().is_empty()
     );
 
-    // 1. Obtener credenciales y rango sin retener el Mutex durante la llamada HTTP
-    let (api_key, api_secret, start_ms, sync_mode) = {
+    // 1. Obtener credenciales, rango y órdenes activas fuera de la ventana sin retener el Mutex durante HTTP
+    let (api_key, api_secret, start_ms, sync_mode, stale_active_orders) = {
         let conn = state.conn.lock().map_err(|e| e.to_string())?;
 
         let (k, s) = if let (Some(k), Some(s)) = (&payload.api_key, &payload.api_secret) {
@@ -184,7 +184,23 @@ pub async fn sync_binance_orders(
             (inc_start, "INCREMENTAL".to_string())
         };
 
-        (k, s, st_ms, mode)
+        // Detectar órdenes no terminales antiguas (ej. IN_APPEAL) que quedaron antes de st_ms
+        let stale_active: Vec<String> = conn
+            .prepare(
+                "SELECT order_number FROM binance_orders
+                 WHERE source = 'API'
+                   AND COALESCE(order_status, 'COMPLETED') NOT IN ('COMPLETED', 'CANCELLED', 'CANCELLED_BY_SYSTEM')
+                   AND create_timestamp < ?1
+                 ORDER BY create_timestamp DESC
+                 LIMIT 25",
+            )
+            .and_then(|mut stmt| {
+                let rows = stmt.query_map([st_ms], |row| row.get::<_, String>(0))?;
+                Ok(rows.filter_map(|r| r.ok()).collect())
+            })
+            .unwrap_or_default();
+
+        (k, s, st_ms, mode, stale_active)
     }; // <- AQUÍ SE LIBERA EL MUTEX DE SQLITE! La app sigue respondiendo sin congelarse.
 
     let _ = app.emit(
@@ -234,7 +250,7 @@ pub async fn sync_binance_orders(
     let api_secret_clone = api_secret.clone();
 
     let orders_res = tauri::async_runtime::spawn_blocking(move || {
-        crate::services::binance::fetch_c2c_orders_range(
+        let fetched = crate::services::binance::fetch_c2c_orders_range(
             &api_key_clone,
             &api_secret_clone,
             start_ms,
@@ -254,13 +270,32 @@ pub async fn sync_binance_orders(
                     },
                 );
             },
-        )
+        )?;
+
+        let fetched_ids: std::collections::HashSet<&str> =
+            fetched.iter().map(|o| o.order_number.as_str()).collect();
+        let remaining_stale: Vec<String> = stale_active_orders
+            .into_iter()
+            .filter(|id| !fetched_ids.contains(id.as_str()))
+            .collect();
+
+        let stale_updates = if !remaining_stale.is_empty() {
+            crate::services::binance::fetch_stale_order_status_updates(
+                &api_key_clone,
+                &api_secret_clone,
+                &remaining_stale,
+            )
+        } else {
+            Vec::new()
+        };
+
+        Ok::<_, String>((fetched, stale_updates))
     })
     .await
     .map_err(|e| format!("Error en tarea de descarga: {}", e))?;
 
-    let orders = match orders_res {
-        Ok(ords) => ords,
+    let (orders, stale_updates) = match orders_res {
+        Ok(res) => res,
         Err(e) => {
             let _ = app.emit(
                 "binance-sync-progress",
@@ -291,7 +326,20 @@ pub async fn sync_binance_orders(
 
     // 3. Volver a abrir SQLite brevemente para hacer el commit en bloque
     let conn = state.conn.lock().map_err(|e| e.to_string())?;
-    let sync_result = crate::services::binance::save_orders_batch(&conn, &orders, start_ms, end_ms, &sync_mode)?;
+    let mut sync_result = crate::services::binance::save_orders_batch(&conn, &orders, start_ms, end_ms, &sync_mode)?;
+    if !stale_updates.is_empty() {
+        let refreshed = crate::services::binance::apply_order_status_updates(&conn, &stale_updates);
+        sync_result.updated_orders += refreshed;
+        let active_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM binance_orders WHERE COALESCE(order_status, 'COMPLETED') NOT IN ('COMPLETED', 'CANCELLED', 'CANCELLED_BY_SYSTEM')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(sync_result.in_progress_count as i64);
+        sync_result.in_progress_count = usize::try_from(active_count).unwrap_or(0);
+        sync_result.has_in_progress = sync_result.in_progress_count > 0;
+    }
 
     let _ = app.emit(
         "binance-sync-progress",

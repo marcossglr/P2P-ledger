@@ -11,6 +11,7 @@ import {
 import { Input, Badge } from '../ui';
 import TablePaginator from '../common/TablePaginator';
 import { fmtDate } from '../../utils/formatters';
+import { isCancelledStatus, isCompletedStatus } from '../../utils/orderStatus';
 
 /**
  * Agrega todas las órdenes del período por contraparte con métricas operativas y de volumen.
@@ -54,9 +55,9 @@ export function aggregateCounterparties(orders = []) {
 
     entry.totalCount += 1;
 
-    if (status === 'CANCELLED') {
+    if (isCancelledStatus(status)) {
       entry.cancelledCount += 1;
-    } else if (status === 'COMPLETED') {
+    } else if (isCompletedStatus(status)) {
       entry.completedCount += 1;
       entry.cryptoVolume += cryptoAmt;
       entry.fiatVolume += fiatAmt;

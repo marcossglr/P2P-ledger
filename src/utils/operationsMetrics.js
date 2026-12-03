@@ -3,6 +3,7 @@
  * y generación de resúmenes de texto para compartir.
  */
 import { fmtDateTime, fmtFiat, fmtUsdt, fmtRate } from './formatters';
+import { isCompletedStatus, isCancelledStatus } from './orderStatus';
 
 export { fmtFiat, fmtUsdt, fmtRate };
 
@@ -86,7 +87,7 @@ export function normalizeKpiMetrics(stats = {}, orders = []) {
     stats.completed_orders != null
       ? Number(stats.completed_orders)
       : Array.isArray(orders)
-      ? orders.filter((o) => o?.order_status === 'COMPLETED').length
+      ? orders.filter((o) => isCompletedStatus(o?.order_status)).length
       : 0;
   const buyOrdersCount = Number(stats.buy_count || 0);
   const sellOrdersCount = Number(stats.sell_count || 0);
@@ -94,7 +95,7 @@ export function normalizeKpiMetrics(stats = {}, orders = []) {
     stats.cancelled_orders != null
       ? Number(stats.cancelled_orders)
       : Array.isArray(orders)
-      ? orders.filter((o) => o?.order_status === 'CANCELLED').length
+      ? orders.filter((o) => isCancelledStatus(o?.order_status)).length
       : 0;
   const totalOrdersCount = completedOrdersCount + cancelledOrdersCount;
   const completionRatePct =

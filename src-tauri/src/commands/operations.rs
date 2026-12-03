@@ -78,7 +78,7 @@ pub fn get_system_health(state: State<'_, DbState>) -> Result<SystemHealthRespon
 
     let stored_in_progress_orders: i64 = conn
         .query_row(
-            "SELECT count(*) FROM binance_orders WHERE order_status = 'IN_PROGRESS'",
+            "SELECT count(*) FROM binance_orders WHERE COALESCE(order_status, 'COMPLETED') NOT IN ('COMPLETED', 'CANCELLED', 'CANCELLED_BY_SYSTEM')",
             [],
             |r| r.get(0),
         )
@@ -151,7 +151,7 @@ pub fn get_in_progress_orders(
                     pay_method, counterparty, reference_note, create_timestamp,
                     order_date, order_status, source, bank_account_id, payment_channel
              FROM binance_orders
-             WHERE order_status = 'IN_PROGRESS'
+             WHERE COALESCE(order_status, 'COMPLETED') NOT IN ('COMPLETED', 'CANCELLED', 'CANCELLED_BY_SYSTEM')
              ORDER BY create_timestamp DESC, id DESC",
         )
         .map_err(|e| e.to_string())?;

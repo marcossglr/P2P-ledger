@@ -21,6 +21,7 @@ import {
 import { fmtDateTime } from '../../utils/formatters';
 import { Modal, Button, Badge } from '../ui';
 import { useSafeTimeout } from '../../hooks/useSafeTimeout';
+import { getOrderStatusMeta } from '../../utils/orderStatus';
 
 export default function OrderDetailsModal({
   order,
@@ -102,8 +103,9 @@ function OrderDetailsModalContent({
   if (!order) return null;
 
   const isBuy = order.order_type === 'COMPRA';
-  const isCancelled = order.order_status === 'CANCELLED';
-  const isInProgress = order.order_status === 'IN_PROGRESS';
+  const statusMeta = getOrderStatusMeta(order.order_status, order.order_type);
+  const isCancelled = statusMeta.isCancelled;
+  const isInProgress = statusMeta.isActive;
   const fiat = order.fiat_currency || 'VES';
   const asset = order.asset || 'USDT';
 
@@ -208,10 +210,25 @@ function OrderDetailsModalContent({
           {isBuy ? 'Compra' : 'Venta'}
         </span>
         {isInProgress && (
-          <span className="inline-flex h-4.5 items-center gap-1 rounded border border-sky-500/40 bg-sky-500/15 px-1.5 text-[9px] font-bold text-sky-300">
+          <Badge
+            variant={statusMeta.badgeVariant}
+            size="xs"
+            className={`h-4.5 px-1.5 text-[9px] font-bold ${statusMeta.pulse ? 'animate-pulse' : ''}`}
+            title={statusMeta.description}
+          >
             <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin" />
-            <span>EN PROCESO</span>
-          </span>
+            <span>{statusMeta.label}</span>
+          </Badge>
+        )}
+        {isCancelled && (
+          <Badge
+            variant="neutral"
+            size="xs"
+            className="h-4.5 px-1.5 text-[9px] font-bold"
+            title={statusMeta.description}
+          >
+            {statusMeta.label}
+          </Badge>
         )}
         {renderReconcileBadge(order.status)}
       </div>

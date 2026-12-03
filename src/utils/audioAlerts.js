@@ -88,3 +88,72 @@ export function playCompletedTradeSound(force = false) {
     // Silencio seguro ante restricciones de autoplay
   }
 }
+
+/**
+ * Doble pulso de atención cuando una orden pasa a BUYER_PAYED (pago marcado / por liberar)
+ */
+export function playBuyerPayedSound(force = false) {
+  try {
+    const globalEnabled = localStorage.getItem('p2p_sound_alerts_enabled') !== 'false';
+    const specificEnabled = localStorage.getItem('p2p_sound_new_order_enabled') !== 'false';
+    if (!force && (!globalEnabled || !specificEnabled)) return;
+
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    [659.25, 987.77].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+
+      gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+      gain.gain.linearRampToValueAtTime(0.14, now + idx * 0.11 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.25);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.25);
+    });
+  } catch {
+    // Silencio seguro
+  }
+}
+
+/**
+ * Alerta distintiva de urgencia cuando una orden entra en apelación (IN_APPEAL)
+ */
+export function playAppealAlertSound(force = false) {
+  try {
+    const globalEnabled = localStorage.getItem('p2p_sound_alerts_enabled') !== 'false';
+    if (!force && !globalEnabled) return;
+
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    [740.0, 587.33, 740.0].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.13);
+
+      gain.gain.setValueAtTime(0.001, now + idx * 0.13);
+      gain.gain.linearRampToValueAtTime(0.16, now + idx * 0.13 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.13 + 0.12);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now + idx * 0.13);
+      osc.stop(now + idx * 0.13 + 0.12);
+    });
+  } catch {
+    // Silencio seguro
+  }
+}

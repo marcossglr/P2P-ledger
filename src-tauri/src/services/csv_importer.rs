@@ -186,12 +186,8 @@ pub fn import_binance_csv_text(
             opt_idx.and_then(|idx| fields.get(idx)).cloned().unwrap_or_default()
         };
 
-        let raw_status = get_val(col_status).to_lowercase();
-        let norm_status = if raw_status.contains("cancel") || raw_status.contains("expired") || raw_status == "6" || raw_status == "7" {
-            "CANCELLED"
-        } else {
-            "COMPLETED"
-        };
+        let raw_status = get_val(col_status);
+        let norm_status = crate::services::order_status::normalize_csv_status(&raw_status);
 
         let raw_type = get_val(col_type).to_uppercase();
         let norm_type = if raw_type.contains("BUY") || raw_type.contains("COMPRA") {

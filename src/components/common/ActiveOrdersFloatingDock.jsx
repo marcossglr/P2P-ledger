@@ -13,6 +13,12 @@ import { Badge, Button } from '../ui';
 import OrderDetailsModal from '../modals/OrderDetailsModal';
 import { fmtAmount, fmtRate } from '../../utils/formatters';
 import { useSafeTimeout } from '../../hooks/useSafeTimeout';
+import {
+  getOrderStatusMeta,
+  isAppealStatus,
+  isBuyerPayedStatus,
+} from '../../utils/orderStatus';
+import { playBuyerPayedSound, playAppealAlertSound } from '../../utils/audioAlerts';
 
 const STORAGE_KEY = 'p2p_active_orders_dock_collapsed';
 
@@ -49,6 +55,12 @@ const ActiveOrderItem = memo(function ActiveOrderItem({ order, nowMs, onSelect }
   const { setSafeTimeout } = useSafeTimeout();
 
   const isBuy = order.order_type === 'COMPRA';
+  const statusMeta = useMemo(
+    () => getOrderStatusMeta(order.order_status, order.order_type),
+    [order.order_status, order.order_type]
+  );
+  const isAppeal = isAppealStatus(order.order_status);
+  const isBuyerPayed = isBuyerPayedStatus(order.order_status);
   const elapsed = useMemo(() => getElapsedInfo(order, nowMs), [order, nowMs]);
 
   const handleCopyId = useCallback(
@@ -88,14 +100,28 @@ const ActiveOrderItem = memo(function ActiveOrderItem({ order, nowMs, onSelect }
       tabIndex={0}
       onClick={() => onSelect(order)}
       onKeyDown={handleKeyDown}
-      title="Clic para abrir el detalle completo de la orden"
-      className="group px-3.5 py-2.5 transition-colors hover:bg-slate-800/60 focus:outline-hidden focus:bg-slate-800/70 cursor-pointer"
+      title={statusMeta.description}
+      className={`group px-3.5 py-2.5 transition-colors hover:bg-slate-800/60 focus:outline-hidden focus:bg-slate-800/70 cursor-pointer border-l-2 ${
+        isAppeal
+          ? 'border-l-rose-500 bg-rose-500/5'
+          : isBuyerPayed
+          ? 'border-l-amber-400 bg-amber-500/5'
+          : 'border-l-transparent'
+      }`}
     >
-      {/* Fila 1: Tipo, ID copiable y tiempo transcurrido */}
+      {/* Fila 1: Tipo, Estado Binance, ID copiable y tiempo transcurrido */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
           <Badge variant={isBuy ? 'success' : 'danger'} size="xs">
             {order.order_type}
+          </Badge>
+          <Badge
+            variant={statusMeta.badgeVariant}
+            size="xs"
+            className={statusMeta.pulse ? 'animate-pulse' : ''}
+            title={statusMeta.description}
+          >
+            {statusMeta.label}
           </Badge>
           <button
             type="button"
@@ -178,6 +204,20 @@ export default function ActiveOrdersFloatingDock({
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const prevCountRef = useRef(orders.length);
+  const prevStatusMapRef = useRef(new Map());
+
+  // Ordenar estrictamente por fecha de creación descendente (igual que Binance P2P)
+  const sortedOrders = useMemo(() => {
+    const getTs = (o) =>
+      Number(o.create_timestamp || 0) ||
+      (o.order_date ? new Date(o.order_date).getTime() || 0 : 0);
+
+    return [...orders].sort((a, b) => {
+      const tsDiff = getTs(b) - getTs(a);
+      if (tsDiff !== 0) return tsDiff;
+      return Number(b.id || 0) - Number(a.id || 0);
+    });
+  }, [orders]);
 
   // Actualizar temporizador relativo cada 15 segundos mientras existan órdenes activas
   useEffect(() => {
@@ -187,9 +227,35 @@ export default function ActiveOrdersFloatingDock({
     return () => clearInterval(id);
   }, [orders.length]);
 
-  // Expandir automáticamente cuando entra una nueva orden en proceso
+  // Expandir y emitir alerta sonora cuando una orden entra en BUYER_PAYED o IN_APPEAL
   useEffect(() => {
-    if (orders.length > prevCountRef.current) {
+    const prevMap = prevStatusMapRef.current;
+    const isInitialLoad = prevMap.size === 0;
+    let enteredAppeal = false;
+    let enteredBuyerPayed = false;
+
+    const nextMap = new Map();
+    for (const o of orders) {
+      const key = o.order_number || String(o.id);
+      const st = String(o.order_status || '').toUpperCase();
+      nextMap.set(key, st);
+      if (!isInitialLoad) {
+        const prevSt = prevMap.get(key);
+        if (prevSt && prevSt !== st) {
+          if (isAppealStatus(st)) enteredAppeal = true;
+          else if (isBuyerPayedStatus(st)) enteredBuyerPayed = true;
+        }
+      }
+    }
+    prevStatusMapRef.current = nextMap;
+
+    if (enteredAppeal) {
+      playAppealAlertSound();
+    } else if (enteredBuyerPayed) {
+      playBuyerPayedSound();
+    }
+
+    if (orders.length > prevCountRef.current || enteredAppeal || enteredBuyerPayed) {
       setIsCollapsed(false);
       try {
         localStorage.setItem(STORAGE_KEY, 'false');
@@ -198,7 +264,7 @@ export default function ActiveOrdersFloatingDock({
       }
     }
     prevCountRef.current = orders.length;
-  }, [orders.length]);
+  }, [orders]);
 
   // Mantener sincronizada la orden abierta en el modal (o cerrarla si ya salió de IN_PROGRESS)
   useEffect(() => {
@@ -228,12 +294,30 @@ export default function ActiveOrdersFloatingDock({
   const summary = useMemo(() => {
     let buys = 0;
     let sells = 0;
+    let appeals = 0;
+    let buyerPayed = 0;
     for (const o of orders) {
       if (o.order_type === 'COMPRA') buys += 1;
       else if (o.order_type === 'VENTA') sells += 1;
+      if (isAppealStatus(o.order_status)) appeals += 1;
+      else if (isBuyerPayedStatus(o.order_status)) buyerPayed += 1;
     }
-    return { buys, sells };
+    return { buys, sells, appeals, buyerPayed };
   }, [orders]);
+
+  const dockTone = summary.appeals > 0 ? 'danger' : summary.buyerPayed > 0 ? 'warning' : 'info';
+  const dockBorderCls =
+    dockTone === 'danger'
+      ? 'border-rose-500/50 hover:border-rose-500/70'
+      : dockTone === 'warning'
+      ? 'border-amber-500/45 hover:border-amber-500/65'
+      : 'border-sky-500/40 hover:border-sky-500/60';
+  const dockDotCls =
+    dockTone === 'danger'
+      ? 'bg-rose-400'
+      : dockTone === 'warning'
+      ? 'bg-amber-400'
+      : 'bg-sky-400';
 
   if (orders.length === 0) return null;
 
@@ -245,7 +329,7 @@ export default function ActiveOrdersFloatingDock({
       >
         {isCollapsed ? (
           /* Estado Minimizado: Píldora Compacta */
-          <div className="flex items-center overflow-hidden rounded-2xl border border-sky-500/40 bg-slate-900 shadow-2xl shadow-slate-950/80 transition-colors hover:border-sky-500/60">
+          <div className={`flex items-center overflow-hidden rounded-2xl border bg-slate-900 shadow-2xl shadow-slate-950/80 transition-colors ${dockBorderCls}`}>
             <button
               type="button"
               onClick={toggleCollapsed}
@@ -254,13 +338,23 @@ export default function ActiveOrdersFloatingDock({
               title="Expandir órdenes en proceso"
             >
               <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-70" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-sky-400" />
+                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-70 ${dockDotCls}`} />
+                <span className={`relative inline-flex h-2 w-2 rounded-full ${dockDotCls}`} />
               </span>
               <span className="tabular-nums">
-                {orders.length} {orders.length === 1 ? 'orden en proceso' : 'órdenes en proceso'}
+                {orders.length} {orders.length === 1 ? 'orden activa' : 'órdenes activas'}
               </span>
-              {(summary.buys > 0 || summary.sells > 0) && (
+              {summary.appeals > 0 && (
+                <Badge variant="danger" size="xs" className="tabular-nums">
+                  {summary.appeals} apelación
+                </Badge>
+              )}
+              {summary.buyerPayed > 0 && (
+                <Badge variant="warning" size="xs" className="tabular-nums">
+                  {summary.buyerPayed} pagada{summary.buyerPayed > 1 ? 's' : ''}
+                </Badge>
+              )}
+              {summary.appeals === 0 && summary.buyerPayed === 0 && (summary.buys > 0 || summary.sells > 0) && (
                 <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-medium tabular-nums text-slate-400">
                   {summary.buys > 0 && <span className="text-emerald-400">{summary.buys}C</span>}
                   {summary.buys > 0 && summary.sells > 0 && <span>·</span>}
@@ -288,7 +382,7 @@ export default function ActiveOrdersFloatingDock({
           </div>
         ) : (
           /* Estado Expandido: Panel Flotante Compacto */
-          <div className="w-[390px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-sky-500/35 bg-slate-900 shadow-2xl shadow-slate-950/85">
+          <div className={`w-[390px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border bg-slate-900 shadow-2xl shadow-slate-950/85 ${dockBorderCls}`}>
             {/* Cabecera del Dock: barra clicable completa para minimizar */}
             <div className="flex items-center border-b border-slate-800/90 bg-slate-950 transition-colors hover:bg-slate-900">
               <button
@@ -299,15 +393,25 @@ export default function ActiveOrdersFloatingDock({
                 className="flex flex-1 items-center gap-2 min-w-0 py-2.5 pl-3.5 pr-2 text-left cursor-pointer focus:outline-hidden"
               >
                 <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-70" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-sky-400" />
+                  <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-70 ${dockDotCls}`} />
+                  <span className={`relative inline-flex h-2 w-2 rounded-full ${dockDotCls}`} />
                 </span>
                 <span className="text-xs font-semibold tracking-tight text-slate-100 truncate">
-                  En Proceso
+                  Órdenes Activas
                 </span>
-                <Badge variant="info" size="xs" className="tabular-nums">
+                <Badge variant={dockTone} size="xs" className="tabular-nums">
                   {orders.length}
                 </Badge>
+                {summary.appeals > 0 && (
+                  <Badge variant="danger" size="xs" className="tabular-nums">
+                    {summary.appeals} APEL.
+                  </Badge>
+                )}
+                {summary.buyerPayed > 0 && (
+                  <Badge variant="warning" size="xs" className="tabular-nums">
+                    {summary.buyerPayed} PAG.
+                  </Badge>
+                )}
               </button>
 
               <div className="flex items-center gap-1 pr-2 shrink-0">
@@ -339,7 +443,7 @@ export default function ActiveOrdersFloatingDock({
 
             {/* Lista de Órdenes Activas */}
             <div className="max-h-[56vh] overflow-y-auto divide-y divide-slate-800/70">
-              {orders.map((order) => (
+              {sortedOrders.map((order) => (
                 <ActiveOrderItem
                   key={order.id || order.order_number}
                   order={order}
@@ -355,7 +459,7 @@ export default function ActiveOrdersFloatingDock({
       {/* Modal de Detalles accesible desde cualquier módulo */}
       <OrderDetailsModal
         order={selectedOrder}
-        ordersList={orders}
+        ordersList={sortedOrders}
         onClose={() => setSelectedOrder(null)}
         onSelectOrder={setSelectedOrder}
       />

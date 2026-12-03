@@ -93,6 +93,7 @@ pub struct OperationsAnalytics {
     pub commission_fiat_cost: f64,
     pub cancelled_orders: usize,
     pub completion_rate_pct: Option<f64>,
+    pub status_counts: HashMap<String, usize>,
     pub daily_series: Vec<DailyPerformanceRecord>,
     pub top_counterparties: Vec<TopCounterpartyRecord>,
 }
@@ -154,10 +155,22 @@ pub fn get_operations_data(
     }
 
     if let Some(ref os) = order_status_filter {
-        let clean_os = os.trim();
+        let clean_os = os.trim().to_uppercase();
         if clean_os != "ALL" && !clean_os.is_empty() {
-            query.push_str(" AND order_status = ?");
-            params.push(Value::Text(clean_os.to_string()));
+            match clean_os.as_str() {
+                "ACTIVE" | "IN_PROGRESS" => {
+                    query.push_str(
+                        " AND COALESCE(order_status, 'COMPLETED') NOT IN ('COMPLETED', 'CANCELLED', 'CANCELLED_BY_SYSTEM')",
+                    );
+                }
+                "CANCELLED_ALL" => {
+                    query.push_str(" AND order_status IN ('CANCELLED', 'CANCELLED_BY_SYSTEM')");
+                }
+                _ => {
+                    query.push_str(" AND order_status = ?");
+                    params.push(Value::Text(clean_os));
+                }
+            }
         }
     }
 
@@ -377,14 +390,17 @@ pub fn compute_analytics_from_orders(orders: &[BinanceOrderRecord]) -> Operation
 
     let mut daily_map: HashMap<String, DayAccumulator> = HashMap::new();
     let mut cp_map: HashMap<String, CpAccumulator> = HashMap::new();
+    let mut status_counts: HashMap<String, usize> = HashMap::new();
 
     for o in orders {
-        if o.order_status == "CANCELLED" {
+        *status_counts.entry(o.order_status.clone()).or_insert(0) += 1;
+
+        if crate::services::order_status::is_cancelled_status(&o.order_status) {
             cancelled_orders += 1;
             continue;
         }
 
-        if o.order_status == "COMPLETED" {
+        if crate::services::order_status::is_completed_status(&o.order_status) {
             completed_orders += 1;
             total_commission_usdt += o.commission_usdt;
 
@@ -598,6 +614,7 @@ pub fn compute_analytics_from_orders(orders: &[BinanceOrderRecord]) -> Operation
         commission_fiat_cost,
         cancelled_orders,
         completion_rate_pct,
+        status_counts,
         daily_series,
         top_counterparties: cp_list,
     }
@@ -748,5 +765,30 @@ mod tests {
         assert_eq!(analytics.completed_orders, 0);
         assert_eq!(analytics.cancelled_orders, 0);
         assert_eq!(analytics.completion_rate_pct, None);
+    }
+
+    #[test]
+    fn test_compute_analytics_handles_granular_binance_statuses() {
+        let orders = vec![
+            mock_order("ORD-1", "COMPRA", "COMPLETED", 100.0, 5000.0, 0.0, 0.0),
+            mock_order("ORD-2", "VENTA", "CANCELLED", 100.0, 5200.0, 0.0, 0.0),
+            mock_order("ORD-3", "VENTA", "CANCELLED_BY_SYSTEM", 100.0, 5200.0, 0.0, 0.0),
+            mock_order("ORD-4", "COMPRA", "BUYER_PAYED", 50.0, 2500.0, 0.0, 0.0),
+            mock_order("ORD-5", "VENTA", "IN_APPEAL", 50.0, 2600.0, 0.0, 0.0),
+            mock_order("ORD-6", "COMPRA", "TRADING", 50.0, 2500.0, 0.0, 0.0),
+        ];
+
+        let analytics = compute_analytics_from_orders(&orders);
+        assert_eq!(analytics.total_orders, 6);
+        assert_eq!(analytics.completed_orders, 1);
+        assert_eq!(analytics.cancelled_orders, 2);
+        assert_eq!(analytics.buy_crypto, 100.0);
+        assert_eq!(analytics.sell_crypto, 0.0);
+        assert_eq!(analytics.status_counts.get("COMPLETED"), Some(&1));
+        assert_eq!(analytics.status_counts.get("CANCELLED"), Some(&1));
+        assert_eq!(analytics.status_counts.get("CANCELLED_BY_SYSTEM"), Some(&1));
+        assert_eq!(analytics.status_counts.get("BUYER_PAYED"), Some(&1));
+        assert_eq!(analytics.status_counts.get("IN_APPEAL"), Some(&1));
+        assert_eq!(analytics.status_counts.get("TRADING"), Some(&1));
     }
 }

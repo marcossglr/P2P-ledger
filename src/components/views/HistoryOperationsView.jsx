@@ -13,6 +13,7 @@ import {
 import { useHistoryOperations } from '../../hooks/useHistoryOperations';
 import { exportOrdersToCsv } from '../../utils/operationsMetrics';
 import { fmtFiat, fmtUsdt, fmtRate } from '../../utils/formatters';
+import { isTerminalStatus, matchesOrderStatusFilter } from '../../utils/orderStatus';
 
 // Referencias estables vacías para preservar React.memo en componentes hijos
 const EMPTY_STATS = {};
@@ -86,10 +87,10 @@ export default function HistoryOperationsView({
   const stats = data?.analytics || EMPTY_STATS;
   const orders = data?.orders || EMPTY_ORDERS;
 
-  // El Libro de Órdenes muestra exclusivamente órdenes cerradas (Completadas y Canceladas);
-  // las órdenes IN_PROGRESS se gestionan en el dock flotante global.
+  // El Libro de Órdenes muestra exclusivamente órdenes terminales (Completadas, Canceladas y Expiradas);
+  // las órdenes activas de Binance (PENDING, TRADING, BUYER_PAYED, DISTRIBUTING, IN_APPEAL) se gestionan en el dock flotante global.
   const closedOrders = useMemo(
-    () => orders.filter((o) => o.order_status !== 'IN_PROGRESS'),
+    () => orders.filter((o) => isTerminalStatus(o.order_status)),
     [orders]
   );
 
@@ -99,7 +100,7 @@ export default function HistoryOperationsView({
     const q = debouncedSearch.trim().toLowerCase().replace(/^#/, '');
     return closedOrders.filter((o) => {
       if (orderType !== 'ALL' && o.order_type !== orderType) return false;
-      if (orderStatus !== 'ALL' && o.order_status !== orderStatus) return false;
+      if (!matchesOrderStatusFilter(o.order_status, orderStatus)) return false;
       if (!q) return true;
       const orderNum = String(o.order_number || '').toLowerCase();
       const counterparty = String(o.counterparty || '').toLowerCase();

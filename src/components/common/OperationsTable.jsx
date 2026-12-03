@@ -14,6 +14,11 @@ import { fmtTime, fmtDateTime, fmtAmount, fmtRate } from '../../utils/formatters
 import { Button, Badge, Input } from '../ui';
 import TablePaginator from './TablePaginator';
 import { useSafeTimeout } from '../../hooks/useSafeTimeout';
+import {
+  getOrderStatusMeta,
+  isCancelledStatus,
+  isActiveStatus,
+} from '../../utils/orderStatus';
 
 /**
  * Esquema declarativo de columnas para evitar duplicación entre thead, skeleton y anchos
@@ -158,16 +163,21 @@ const TableToolbar = memo(function TableToolbar({
   const statusTabs = useMemo(() => {
     const completedCount = stats.completed_orders ?? stats.total_orders ?? 0;
     const cancelledCount = stats.cancelled_orders ?? 0;
+    const expiredCount = stats.status_counts?.CANCELLED_BY_SYSTEM ?? 0;
     const closedTotal =
       stats.completed_orders !== undefined || stats.cancelled_orders !== undefined
         ? completedCount + cancelledCount
         : ordersCount;
 
-    return [
+    const tabs = [
       { id: 'ALL', label: `Todos (${closedTotal})` },
       { id: 'COMPLETED', label: `Completadas (${completedCount})` },
-      { id: 'CANCELLED', label: `Canceladas (${cancelledCount})` },
+      { id: 'CANCELLED_ALL', label: `Canceladas (${cancelledCount})` },
     ];
+    if (expiredCount > 0) {
+      tabs.push({ id: 'CANCELLED_BY_SYSTEM', label: `Expiradas (${expiredCount})` });
+    }
+    return tabs;
   }, [stats, ordersCount]);
 
   const getOrderTypeVariant = useCallback((id, isActive) => {
@@ -179,8 +189,12 @@ const TableToolbar = memo(function TableToolbar({
 
   const getOrderStatusVariant = useCallback((id, isActive) => {
     if (!isActive) return 'text-slate-400 hover:text-slate-200';
-    if (id === 'CANCELLED') return 'bg-slate-800 text-slate-300 border border-slate-700 font-semibold line-through';
-    if (id === 'IN_PROGRESS') return 'bg-sky-500/20 text-sky-300 border border-sky-500/30 font-semibold';
+    if (id === 'CANCELLED' || id === 'CANCELLED_ALL' || id === 'CANCELLED_BY_SYSTEM') {
+      return 'bg-slate-800 text-slate-300 border border-slate-700 font-semibold line-through';
+    }
+    if (id === 'IN_APPEAL') return 'bg-rose-500/20 text-rose-300 border border-rose-500/30 font-semibold';
+    if (id === 'BUYER_PAYED') return 'bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold';
+    if (id === 'IN_PROGRESS' || id === 'ACTIVE') return 'bg-sky-500/20 text-sky-300 border border-sky-500/30 font-semibold';
     if (id === 'COMPLETED') return 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold';
     return 'bg-slate-800 text-white shadow font-semibold';
   }, []);
@@ -239,8 +253,9 @@ const TableToolbar = memo(function TableToolbar({
  * Indicador visual del tipo y estado de la orden
  */
 const OrderStatusBadges = memo(function OrderStatusBadges({ orderType, orderStatus }) {
-  const isCancelled = orderStatus === 'CANCELLED';
-  const isInProgress = orderStatus === 'IN_PROGRESS';
+  const statusMeta = getOrderStatusMeta(orderStatus, orderType);
+  const isCancelled = statusMeta.isCancelled;
+  const isActive = statusMeta.isActive;
   const isBuy = orderType === 'COMPRA';
 
   return (
@@ -253,19 +268,19 @@ const OrderStatusBadges = memo(function OrderStatusBadges({ orderType, orderStat
         {orderType}
       </Badge>
       {isCancelled && (
-        <Badge variant="default" size="xs">
-          CANCELADA
+        <Badge variant="neutral" size="xs" title={statusMeta.description}>
+          {statusMeta.label}
         </Badge>
       )}
-      {isInProgress && (
+      {isActive && (
         <Badge
-          variant="info"
+          variant={statusMeta.badgeVariant}
           size="xs"
-          className="animate-pulse gap-1"
-          title="Orden en proceso (pendiente de pago / liberación)"
+          className={`${statusMeta.pulse ? 'animate-pulse' : ''} gap-1`}
+          title={statusMeta.description}
         >
           <Loader2 className="h-2.5 w-2.5 animate-spin" />
-          PROCESANDO
+          {statusMeta.label}
         </Badge>
       )}
     </div>
@@ -361,8 +376,8 @@ const OperationTableRow = memo(function OperationTableRow({
   onSelect,
   onFilterCounterparty,
 }) {
-  const isCancelled = order.order_status === 'CANCELLED';
-  const isInProgress = order.order_status === 'IN_PROGRESS';
+  const isCancelled = isCancelledStatus(order.order_status);
+  const isInProgress = isActiveStatus(order.order_status);
   const isBuy = order.order_type === 'COMPRA';
 
   const handleKeyDown = useCallback(

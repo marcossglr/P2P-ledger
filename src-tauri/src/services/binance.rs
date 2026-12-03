@@ -41,7 +41,7 @@ pub struct NormalizedC2cOrder {
     pub counterparty: String,
     pub create_timestamp: i64,
     pub order_date: String,
-    pub order_status: String, // COMPLETED, CANCELLED, IN_PROGRESS
+    pub order_status: String, // Estado oficial de Binance C2C (PENDING, TRADING, BUYER_PAYED, DISTRIBUTING, COMPLETED, IN_APPEAL, CANCELLED, CANCELLED_BY_SYSTEM)
     pub source: String,
 }
 
@@ -640,6 +640,71 @@ fn fetch_merchant_order_detail_nickname(
     extract_merchant_counterparty(data)
 }
 
+/// Refresca el estado real en Binance de órdenes no terminales que quedaron fuera de la
+/// ventana incremental (por ejemplo, una orden en `IN_APPEAL` abierta hace varios días).
+pub fn fetch_stale_order_status_updates(
+    api_key: &str,
+    api_secret: &str,
+    order_numbers: &[String],
+) -> Vec<(String, String)> {
+    if order_numbers.is_empty() {
+        return Vec::new();
+    }
+
+    let Ok(client) = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+    else {
+        return Vec::new();
+    };
+
+    let mut updates = Vec::new();
+    for ord_no in order_numbers.iter().take(25) {
+        let body = serde_json::json!({
+            "adOrderNo": ord_no
+        });
+        if let Ok(json_data) = post_merchant_c2c(
+            &client,
+            api_key,
+            api_secret,
+            "/sapi/v1/c2c/orderMatch/getUserOrderDetail",
+            &body,
+        ) {
+            if let Some(data) = json_data.get("data") {
+                if let Some(raw_status) = data.get("orderStatus") {
+                    let norm = crate::services::order_status::normalize_binance_status_value(Some(
+                        raw_status,
+                    ));
+                    updates.push((ord_no.clone(), norm));
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+
+    updates
+}
+
+/// Aplica actualizaciones puntuales de `order_status` en SQLite para órdenes activas rezagadas.
+pub fn apply_order_status_updates(
+    conn: &Connection,
+    updates: &[(String, String)],
+) -> usize {
+    if updates.is_empty() {
+        return 0;
+    }
+
+    let mut updated = 0usize;
+    if let Ok(mut stmt) = conn.prepare("UPDATE binance_orders SET order_status = ?1 WHERE order_number = ?2") {
+        for (ord_no, new_status) in updates {
+            if stmt.execute(rusqlite::params![new_status, ord_no]).is_ok() {
+                updated += 1;
+            }
+        }
+    }
+    updated
+}
+
 pub fn fetch_c2c_orders_range<F>(
     api_key: &str,
     api_secret: &str,
@@ -725,12 +790,9 @@ where
                         continue;
                     }
 
-                    let status_str = item.get("orderStatus").and_then(|v| v.as_str()).unwrap_or("").to_uppercase();
-                    let norm_status = match status_str.as_str() {
-                        "COMPLETED" | "4" => "COMPLETED",
-                        "CANCELLED" | "CANCELED" | "6" | "CANCELLED_BY_SYSTEM" | "7" | "EXPIRED" => "CANCELLED",
-                        _ => "IN_PROGRESS",
-                    };
+                    let norm_status = crate::services::order_status::normalize_binance_status_value(
+                        item.get("orderStatus"),
+                    );
 
                     let create_ts = item.get("createTime").and_then(|v| v.as_i64()).unwrap_or(0);
                     let dt_str = if create_ts > 0 {
@@ -1030,7 +1092,7 @@ pub fn save_orders_batch(
 
     let in_progress_count: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM binance_orders WHERE order_status = 'IN_PROGRESS'",
+            "SELECT COUNT(*) FROM binance_orders WHERE COALESCE(order_status, 'COMPLETED') NOT IN ('COMPLETED', 'CANCELLED', 'CANCELLED_BY_SYSTEM')",
             [],
             |row| row.get(0),
         )
