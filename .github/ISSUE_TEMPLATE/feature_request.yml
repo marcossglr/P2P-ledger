@@ -1,0 +1,20 @@
+name: Sugerencia o mejora
+description: Propón una nueva función o mejora para el flujo diario de trabajo.
+title: "[Mejora]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: ¿Qué necesidad o problema resuelve?
+      description: Cuéntanos en qué parte de tu operación diaria ayudaría esta mejora.
+      placeholder: Cuando hago cierres al final del día necesito...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: ¿Cómo te gustaría que funcionara?
+      description: Describe tu idea o flujo esperado.
+    validations:
+      required: false

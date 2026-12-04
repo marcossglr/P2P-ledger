@@ -1,0 +1,56 @@
+name: Reportar un error (Bug)
+description: Reporta un fallo visual, de cálculo o de sincronización en P2P Ledger.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por ayudar a probar **P2P Ledger**. Por favor, evita incluir claves API, contraseñas o datos bancarios sensibles en capturas de pantalla.
+  - type: input
+    id: version
+    attributes:
+      label: Versión de P2P Ledger
+      description: Puedes verla en Configuración → Acerca de y Actualizaciones.
+      placeholder: ej. 0.1.0-alpha.1
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Sistema Operativo
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux (Ubuntu / Debian - .deb)
+        - Linux (Fedora / RHEL - .rpm)
+        - Linux (.AppImage)
+        - Otro
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: ¿Qué ocurrió?
+      description: Describe claramente el problema y qué esperabas que pasara.
+      placeholder: Al sincronizar órdenes, el saldo del banco X mostró...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducirlo
+      description: ¿Cómo podemos repetir el error?
+      placeholder: |
+        1. Ir a...
+        2. Hacer clic en...
+        3. Observar el error...
+    validations:
+      required: false
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Capturas de pantalla o detalles adicionales
+      description: Puedes arrastrar imágenes aquí (tapa nombres reales o montos si lo prefieres).
+    validations:
+      required: false

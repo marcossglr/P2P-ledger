@@ -4,6 +4,19 @@ Plataforma de escritorio integral y local para comerciantes y mesas de arbitraje
 
 ---
 
+## ⬇️ Descarga e Instalación (Versión Alpha)
+
+> **Estado actual:** El proyecto se encuentra en fase **Alpha** (pruebas tempranas). Aunque es funcional para operaciones diarias, se recomienda mantener respaldos frecuentes desde **Configuración → Respaldos** y no abandonar aún tu hoja de cálculo habitual durante los primeros días de prueba.
+
+1. Ve a la sección de [**Releases en GitHub**](https://github.com/marcossglr/P2P-ledger/releases/latest).
+2. Descarga el instalador para tu sistema operativo:
+   * **Windows (Recomendado):** `P2P Ledger_*_x64-setup.exe` (instalador NSIS con soporte de auto-actualización).
+     * *Nota sobre Windows Defender (SmartScreen):* Al ser software open-source sin certificado comercial pago, Windows puede mostrar *"Windows protegió tu PC"*. Haz clic en **Más información → Ejecutar de todas formas**.
+   * **Linux:** Elige `.AppImage` (portable, con auto-actualización), `.deb` (Ubuntu/Debian) o `.rpm` (Fedora/RHEL).
+3. **Actualizaciones futuras:** Una vez instalado, podrás actualizar con un clic desde **Configuración → Acerca de y Actualizaciones**.
+
+---
+
 ## ✨ Características Principales
 
 * **Auditoría Financiera y Spreads:**
@@ -119,17 +132,17 @@ Ejecuta la suite de pruebas del backend en Rust y del frontend en Vitest:
 
 ## 📦 Versionado y Nuevos Releases
 
-El proyecto utiliza un flujo de versionado semántico centralizado. Para preparar una nueva versión y sincronizar los módulos (`tauri.conf.json`, `Cargo.toml` y `package.json`):
+El proyecto utiliza un flujo de versionado semántico centralizado. Para preparar una nueva versión y sincronizar todos los módulos (`tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, `package.json` y `package-lock.json`):
 
 ```bash
 # Actualizar versión, crear commit y tag git local:
-./scripts/bump_version.sh 0.3.9
+./scripts/bump_version.sh 0.1.0-alpha.1
 
-# O actualizar y enviar directamente a GitHub para disparar el CI/CD:
-./scripts/bump_version.sh 0.3.9 --push
+# O actualizar y enviar directamente a GitHub para generar el borrador del release:
+./scripts/bump_version.sh 0.1.0-alpha.1 --push
 ```
 
-GitHub Actions compilará automáticamente los instaladores para Linux y Windows y generará el release con las firmas para el auto-actualizador.
+GitHub Actions validará la consistencia de versiones, compilará los instaladores de Linux y Windows y creará un **borrador (Draft)** en GitHub Releases listo para revisar y publicar. Consulta la guía paso a paso en [`RELEASING.md`](./RELEASING.md).
 
 ---
 

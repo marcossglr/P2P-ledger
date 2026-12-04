@@ -43,7 +43,9 @@ const getTauriInvoke = () => {
  * garantías de privacidad y enlaces oficiales.
  */
 export default function AboutSection() {
-  const [currentVersion, setCurrentVersion] = useState('0.3.0');
+  const [currentVersion, setCurrentVersion] = useState(
+    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.1.0'
+  );
   const [checking, setChecking] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState(null); // { percent }

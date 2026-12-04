@@ -5,11 +5,16 @@ import autoprefixer from 'autoprefixer'
 import tailwindConfig from './tailwind.config.js'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
+import fs from 'node:fs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'))
 
 export default defineConfig({
   root: __dirname,
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
   plugins: [react()],
   test: {
     globals: true,

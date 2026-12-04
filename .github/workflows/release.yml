@@ -1,33 +1,41 @@
-name: Multiplatform Release (.rpm, .deb, .exe)
+name: Multiplatform Release (Windows & Linux)
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag de versión a publicar (ej: v0.3.9). Déjalo vacío para usar la versión de tauri.conf.json'
+        description: 'Tag de versión a publicar (ej: v0.1.0-alpha.1). Déjalo vacío para usar la versión de tauri.conf.json'
         required: false
         type: string
         default: ''
       prerelease:
-        description: '¿Marcar como Pre-release / Inestable?'
+        description: '¿Marcar como Pre-release en GitHub? (Nota: true impide que /releases/latest y el auto-updater detecten la actualización)'
         required: true
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  resolve-tag:
-    name: Determinar versión del release
+  prepare-release:
+    name: Validar versiones y preparar borrador
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v7
 
-      - name: Extraer versión
+      - name: Resolver tag y verificar consistencia de versiones
         id: version
         run: |
           if [ -n "${{ inputs.tag }}" ]; then
@@ -38,12 +46,68 @@ jobs:
             APP_VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
             TAG="v${APP_VERSION}"
           fi
+
+          # Normalizar prefijo v
+          [[ "$TAG" == v* ]] || TAG="v${TAG}"
+          EXPECTED_VER="${TAG#v}"
+
+          PKG_VER=$(node -p "require('./package.json').version")
+          TAURI_VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          CARGO_VER=$(grep -m1 '^version' src-tauri/Cargo.toml | sed -E 's/^version\s*=\s*"([^"]+)"/\1/')
+
+          echo "Tag objetivo:      ${TAG}"
+          echo "package.json:      ${PKG_VER}"
+          echo "tauri.conf.json:   ${TAURI_VER}"
+          echo "Cargo.toml:        ${CARGO_VER}"
+
+          if [ "$PKG_VER" != "$EXPECTED_VER" ] || [ "$TAURI_VER" != "$EXPECTED_VER" ] || [ "$CARGO_VER" != "$EXPECTED_VER" ]; then
+            echo "::error::Desincronización de versiones detectada. Todos los archivos deben coincidir con ${EXPECTED_VER}. Usa ./scripts/bump_version.sh ${EXPECTED_VER}"
+            exit 1
+          fi
+
+          PRERELEASE="${{ inputs.prerelease }}"
+          if [ -z "$PRERELEASE" ]; then
+            PRERELEASE="false"
+          fi
+
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Tag resuelto: ${TAG}"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+
+      - name: Crear borrador de Release en GitHub (si no existe)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "El release ${TAG} ya existe; los jobs de compilación adjuntarán los artefactos."
+          else
+            PRERELEASE_FLAG=""
+            if [ "$PRERELEASE" = "true" ]; then
+              PRERELEASE_FLAG="--prerelease"
+            fi
+            gh release create "$TAG" \
+              --draft \
+              $PRERELEASE_FLAG \
+              --title "P2P Ledger ${TAG}" \
+              --notes-file - <<'EOF'
+          ## Novedades en esta versión
+          - *(Escribe aquí los cambios principales antes de pulsar "Publish release")*
+
+          ## Descarga e Instalación
+          - **Windows (Recomendado):** Descarga el instalador `*_x64-setup.exe` (NSIS).
+            > **Nota sobre Windows Defender (SmartScreen):** Al ser una compilación independiente sin certificado comercial, Windows puede mostrar *"Windows protegió tu PC"*. Haz clic en **Más información → Ejecutar de todas formas**.
+          - **Linux:** Elige el paquete de tu distribución (`.AppImage`, `.deb` o `.rpm`).
+
+          ## Auto-actualizaciones y Respaldos
+          - Si ya tienes una versión anterior instalada, puedes actualizar desde **Configuración → Acerca de y Actualizaciones**.
+          - En versiones Alpha, se recomienda crear un respaldo de la base de datos en **Configuración → Respaldos** antes de actualizar.
+          EOF
+          fi
 
   build-linux:
-    name: Compilar para Linux (.rpm / .AppImage / .deb)
-    needs: resolve-tag
+    name: Compilar para Linux (.rpm / .deb / .AppImage)
+    needs: prepare-release
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repositorio
@@ -59,15 +123,28 @@ jobs:
         with:
           node-version: 20
           cache: 'npm'
-          cache-dependency-path: package.json
+          cache-dependency-path: package-lock.json
 
       - name: Instalar Rust estable
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu
 
+      - name: Cache de Cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src-tauri/target/
+          key: release-${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            release-${{ runner.os }}-cargo-
+
       - name: Instalar dependencias del Frontend
-        run: npm install
+        run: npm ci
 
       - name: Compilar paquete nativo Linux con Tauri (.rpm / .deb / .AppImage)
         uses: tauri-apps/tauri-action@v1
@@ -76,15 +153,14 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ needs.resolve-tag.outputs.tag }}
-          releaseName: 'P2P Ledger ${{ needs.resolve-tag.outputs.tag }}'
-          releaseBody: 'Release nativo multiplataforma en Rust para P2P Ledger con soporte de auto-actualizaciones.'
-          releaseDraft: false
-          prerelease: ${{ inputs.prerelease }}
+          tagName: ${{ needs.prepare-release.outputs.tag }}
+          releaseName: 'P2P Ledger ${{ needs.prepare-release.outputs.tag }}'
+          releaseDraft: true
+          prerelease: ${{ needs.prepare-release.outputs.prerelease == 'true' }}
 
   build-windows:
     name: Compilar para Windows (.exe / .msi)
-    needs: resolve-tag
+    needs: prepare-release
     runs-on: windows-latest
     steps:
       - name: Checkout repositorio
@@ -95,15 +171,28 @@ jobs:
         with:
           node-version: 20
           cache: 'npm'
-          cache-dependency-path: package.json
+          cache-dependency-path: package-lock.json
 
       - name: Instalar Rust estable
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
 
+      - name: Cache de Cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src-tauri/target/
+          key: release-${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            release-${{ runner.os }}-cargo-
+
       - name: Instalar dependencias del Frontend
-        run: npm install
+        run: npm ci
 
       - name: Compilar instalador nativo Windows con Tauri (.exe / .msi)
         uses: tauri-apps/tauri-action@v1
@@ -112,8 +201,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ needs.resolve-tag.outputs.tag }}
-          releaseName: 'P2P Ledger ${{ needs.resolve-tag.outputs.tag }}'
-          releaseBody: 'Release nativo multiplataforma en Rust para P2P Ledger con soporte de auto-actualizaciones.'
-          releaseDraft: false
-          prerelease: ${{ inputs.prerelease }}
+          tagName: ${{ needs.prepare-release.outputs.tag }}
+          releaseName: 'P2P Ledger ${{ needs.prepare-release.outputs.tag }}'
+          releaseDraft: true
+          prerelease: ${{ needs.prepare-release.outputs.prerelease == 'true' }}
