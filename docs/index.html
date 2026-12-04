@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>P2P Ledger — Descarga Oficial</title>
+  <meta name="description" content="Terminal financiero de escritorio 100% local para conciliación Binance P2P y bancos. Descarga oficial para Windows y Linux." />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #020617;
+      --surface: #0f172a;
+      --surface-soft: rgba(15, 23, 42, 0.72);
+      --border: rgba(51, 65, 85, 0.65);
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --amber: #f59e0b;
+      --amber-light: #fbbf24;
+      --amber-bg: rgba(245, 158, 11, 0.14);
+      --amber-border: rgba(245, 158, 11, 0.4);
+      --emerald: #10b981;
+      --emerald-bg: rgba(16, 185, 129, 0.12);
+      --emerald-border: rgba(16, 185, 129, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11", "tnum";
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 70% 45% at 50% -10%, rgba(245, 158, 11, 0.12), transparent 70%),
+        radial-gradient(ellipse 50% 40% at 85% 20%, rgba(30, 41, 59, 0.45), transparent 70%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    /* Header */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding-bottom: 24px;
+      border-bottom: 1px solid rgba(30, 41, 59, 0.85);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--text);
+    }
+
+    .brand img {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+    }
+
+    .brand-title {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-sub {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .header-links {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.75);
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      transition: all 0.15s ease;
+    }
+
+    .btn-ghost:hover {
+      color: var(--text);
+      border-color: rgba(148, 163, 184, 0.45);
+      background: rgba(30, 41, 59, 0.8);
+    }
+
+    /* Hero */
+    .hero {
+      text-align: center;
+      padding: 48px 0 32px;
+    }
+
+    .badge-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--amber-bg);
+      border: 1px solid var(--amber-border);
+      color: var(--amber-light);
+      font-size: 0.75rem;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--amber-light);
+      box-shadow: 0 0 8px var(--amber);
+    }
+
+    h1 {
+      font-size: clamp(1.85rem, 4vw, 2.65rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+      margin-bottom: 14px;
+    }
+
+    .hero p {
+      max-width: 620px;
+      margin: 0 auto 28px;
+      color: var(--text-muted);
+      font-size: 0.98rem;
+    }
+
+    /* Primary Download Card */
+    .download-card {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 26px 24px;
+      max-width: 620px;
+      margin: 0 auto;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+
+    .primary-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 20px;
+      border-radius: 12px;
+      background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+      color: #020617;
+      font-weight: 700;
+      font-size: 0.95rem;
+      text-decoration: none;
+      border: 1px solid rgba(251, 191, 36, 0.5);
+      box-shadow: 0 6px 20px rgba(245, 158, 11, 0.25);
+      transition: transform 0.12s ease, filter 0.15s ease;
+      cursor: pointer;
+    }
+
+    .primary-btn:hover {
+      filter: brightness(1.06);
+      transform: translateY(-1px);
+    }
+
+    .primary-btn:active {
+      transform: translateY(0);
+    }
+
+    .meta-line {
+      margin-top: 12px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .meta-pill {
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(51, 65, 85, 0.7);
+      color: #cbd5e1;
+      font-size: 0.75rem;
+      font-weight: 500;
+    }
+
+    .smartscreen-note {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(245, 158, 11, 0.08);
+      border: 1px solid rgba(245, 158, 11, 0.25);
+      text-align: left;
+      font-size: 0.8rem;
+      color: #fde68a;
+      display: none;
+    }
+
+    .smartscreen-note strong {
+      color: #fef3c7;
+    }
+
+    .linux-alt {
+      margin-top: 14px;
+      display: none;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chip-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 8px;
+      background: rgba(2, 6, 23, 0.75);
+      border: 1px solid var(--border);
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 0.8rem;
+      font-weight: 500;
+      transition: all 0.15s ease;
+    }
+
+    .chip-link:hover {
+      border-color: var(--amber-border);
+      color: var(--amber-light);
+    }
+
+    /* Section */
+    section {
+      margin-top: 40px;
+    }
+
+    .section-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 14px;
+    }
+
+    /* Platform table */
+    .platforms-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .card-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tag-rec {
+      font-size: 0.68rem;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--emerald-bg);
+      border: 1px solid var(--emerald-border);
+      color: #6ee7b7;
+    }
+
+    .card-desc {
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+    }
+
+    .download-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .dl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: rgba(2, 6, 23, 0.7);
+      border: 1px solid rgba(51, 65, 85, 0.55);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.82rem;
+      transition: all 0.15s ease;
+    }
+
+    .dl-row:hover {
+      border-color: var(--amber-border);
+      background: rgba(30, 41, 59, 0.65);
+    }
+
+    .dl-row-name {
+      font-weight: 600;
+      color: #f1f5f9;
+    }
+
+    .dl-row-meta {
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+
+    /* Features */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+
+    .feature-card {
+      background: rgba(15, 23, 42, 0.45);
+      border: 1px solid rgba(30, 41, 59, 0.85);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    .feature-card h3 {
+      font-size: 0.9rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #f1f5f9;
+    }
+
+    .feature-card p {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid rgba(30, 41, 59, 0.85);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 0.78rem;
+      color: var(--text-dim);
+    }
+
+    footer a {
+      color: var(--text-muted);
+      text-decoration: none;
+    }
+
+    footer a:hover {
+      color: var(--amber-light);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <a class="brand" href="https://github.com/marcossglr/P2P-ledger" target="_blank" rel="noopener">
+        <img src="./favicon.svg" alt="Logo de P2P Ledger" />
+        <div>
+          <div class="brand-title">P2P Ledger</div>
+          <div class="brand-sub">Terminal de Conciliación Binance P2P y Bancos</div>
+        </div>
+      </a>
+      <div class="header-links">
+        <a class="btn-ghost" href="https://github.com/marcossglr/P2P-ledger/releases" target="_blank" rel="noopener">
+          Historial de versiones
+        </a>
+        <a class="btn-ghost" href="https://github.com/marcossglr/P2P-ledger" target="_blank" rel="noopener">
+          Código fuente (GitHub)
+        </a>
+      </div>
+    </header>
+
+    <main>
+      <div class="hero">
+        <div class="badge-row">
+          <span class="dot"></span>
+          <span id="version-badge">Consultando última versión…</span>
+        </div>
+        <h1>Conciliación P2P rápida, nativa y 100% local</h1>
+        <p>
+          Audita tus ganancias reales en USDT, controla tus saldos bancarios al centavo y monitorea el mercado P2P sin subir tus datos a servidores de terceros.
+        </p>
+
+        <div class="download-card">
+          <a id="primary-download" class="primary-btn" href="https://github.com/marcossglr/P2P-ledger/releases/latest">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span id="primary-label">Ir a la última versión en GitHub</span>
+          </a>
+
+          <div class="meta-line" id="primary-meta">
+            <span class="meta-pill" id="meta-os">Detectando sistema…</span>
+            <span class="meta-pill" id="meta-size">Cargando…</span>
+            <span class="meta-pill" id="meta-date">Open Source · GPL-3.0</span>
+          </div>
+
+          <div class="linux-alt" id="linux-alt"></div>
+
+          <div class="smartscreen-note" id="smartscreen-note">
+            <strong>Nota sobre Windows Defender (SmartScreen):</strong> Al ser software libre independiente sin certificado comercial pago, Windows puede mostrar <em>"Windows protegió tu PC"</em>. Haz clic en <strong>Más información → Ejecutar de todas formas</strong>.
+          </div>
+        </div>
+      </div>
+
+      <section>
+        <div class="section-title">Todas las descargas disponibles</div>
+        <div class="platforms-grid">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Windows (64-bit)</div>
+              <span class="tag-rec">Auto-actualizable</span>
+            </div>
+            <p class="card-desc">Instalador ligero NSIS para Windows 10 y Windows 11. Incluye actualizaciones automáticas desde la app.</p>
+            <div class="download-list" id="windows-list">
+              <a class="dl-row" href="https://github.com/marcossglr/P2P-ledger/releases/latest">
+                <span class="dl-row-name">Instalador Windows (.exe)</span>
+                <span class="dl-row-meta">Ver en GitHub →</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Linux (64-bit)</div>
+              <span class="tag-rec">AppImage · .deb · .rpm</span>
+            </div>
+            <p class="card-desc">Usa <strong>AppImage</strong> para recibir actualizaciones automáticas integradas, o el paquete nativo de tu distribución.</p>
+            <div class="download-list" id="linux-list">
+              <a class="dl-row" href="https://github.com/marcossglr/P2P-ledger/releases/latest">
+                <span class="dl-row-name">Paquetes Linux (.AppImage / .deb / .rpm)</span>
+                <span class="dl-row-meta">Ver en GitHub →</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-title">Por qué P2P Ledger</div>
+        <div class="features-grid">
+          <div class="feature-card">
+            <h3>Privacidad 100% local</h3>
+            <p>Tu base de datos SQLite vive únicamente en tu equipo. Sin telemetría, sin cuentas en la nube ni servidores intermedios.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Actualizaciones en 1 clic</h3>
+            <p>Una vez instalado, la app verifica y aplica nuevas versiones firmadas criptográficamente desde Configuración.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Ultra-ligero y nativo</h3>
+            <p>Construido con Tauri v2 y Rust: ocupa pocos megabytes, arranca al instante y no requiere instalar dependencias externas.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>P2P Ledger · Licencia GPL-3.0-only</span>
+      <span>
+        ¿Necesitas ayuda? Consulta la
+        <a href="https://github.com/marcossglr/P2P-ledger#readme" target="_blank" rel="noopener">documentación en GitHub</a>
+      </span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const REPO = "marcossglr/P2P-ledger";
+      const API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
+      const RELEASES_URL = `https://github.com/${REPO}/releases/latest`;
+
+      const ua = navigator.userAgent || "";
+      const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+      const osHint = `${platform} ${ua}`.toLowerCase();
+
+      let detectedOS = "other";
+      if (osHint.includes("win")) detectedOS = "windows";
+      else if (osHint.includes("linux") && !osHint.includes("android")) detectedOS = "linux";
+      else if (osHint.includes("mac")) detectedOS = "macos";
+
+      const versionBadge = document.getElementById("version-badge");
+      const primaryBtn = document.getElementById("primary-download");
+      const primaryLabel = document.getElementById("primary-label");
+      const metaOs = document.getElementById("meta-os");
+      const metaSize = document.getElementById("meta-size");
+      const metaDate = document.getElementById("meta-date");
+      const smartscreenNote = document.getElementById("smartscreen-note");
+      const linuxAlt = document.getElementById("linux-alt");
+      const windowsList = document.getElementById("windows-list");
+      const linuxList = document.getElementById("linux-list");
+
+      function formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return "";
+        const mb = bytes / (1024 * 1024);
+        return `${mb.toFixed(1)} MB`;
+      }
+
+      function formatDate(iso) {
+        if (!iso) return "";
+        try {
+          return new Date(iso).toLocaleDateString("es-ES", {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+          });
+        } catch (_) {
+          return "";
+        }
+      }
+
+      function createRow(label, sub, url, sizeBytes) {
+        const a = document.createElement("a");
+        a.className = "dl-row";
+        a.href = url;
+        const sizeText = formatBytes(sizeBytes);
+        a.innerHTML = `
+          <div>
+            <div class="dl-row-name">${label}</div>
+            ${sub ? `<div class="dl-row-meta">${sub}</div>` : ""}
+          </div>
+          <span class="dl-row-meta">${sizeText || "Descargar"} ↓</span>
+        `;
+        return a;
+      }
+
+      if (detectedOS === "windows") {
+        metaOs.textContent = "Windows 64-bit";
+        smartscreenNote.style.display = "block";
+      } else if (detectedOS === "linux") {
+        metaOs.textContent = "Linux 64-bit";
+      } else if (detectedOS === "macos") {
+        metaOs.textContent = "macOS (próximamente)";
+      } else {
+        metaOs.textContent = "Windows y Linux";
+      }
+
+      fetch(API_URL, { headers: { Accept: "application/vnd.github+json" } })
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        })
+        .then((release) => {
+          const tag = release.tag_name || "Última versión";
+          const pubDate = formatDate(release.published_at);
+          const assets = Array.isArray(release.assets) ? release.assets : [];
+
+          versionBadge.textContent = `Última versión disponible: ${tag}`;
+          if (pubDate) metaDate.textContent = `Publicado: ${pubDate}`;
+
+          const winExe = assets.find((a) => a.name.endsWith("-setup.exe"));
+          const linuxAppImage = assets.find((a) => a.name.endsWith(".AppImage"));
+          const linuxDeb = assets.find((a) => a.name.endsWith(".deb"));
+          const linuxRpm = assets.find((a) => a.name.endsWith(".rpm"));
+
+          // Populate Windows list
+          if (winExe) {
+            windowsList.innerHTML = "";
+            windowsList.appendChild(
+              createRow("Instalador Windows (.exe)", "NSIS · Recomendado", winExe.browser_download_url, winExe.size)
+            );
+          }
+
+          // Populate Linux list
+          const linuxItems = [
+            linuxAppImage && createRow("AppImage (Universal)", "Portable · Con auto-actualizador", linuxAppImage.browser_download_url, linuxAppImage.size),
+            linuxDeb && createRow("Paquete .deb", "Ubuntu / Debian / Mint", linuxDeb.browser_download_url, linuxDeb.size),
+            linuxRpm && createRow("Paquete .rpm", "Fedora / RHEL / openSUSE", linuxRpm.browser_download_url, linuxRpm.size),
+          ].filter(Boolean);
+
+          if (linuxItems.length > 0) {
+            linuxList.innerHTML = "";
+            linuxItems.forEach((el) => linuxList.appendChild(el));
+          }
+
+          // Configure primary CTA based on OS
+          if (detectedOS === "windows" && winExe) {
+            primaryBtn.href = winExe.browser_download_url;
+            primaryLabel.textContent = `Descargar para Windows (${tag})`;
+            metaSize.textContent = formatBytes(winExe.size) || "Instalador .exe";
+          } else if (detectedOS === "linux" && linuxAppImage) {
+            primaryBtn.href = linuxAppImage.browser_download_url;
+            primaryLabel.textContent = `Descargar para Linux AppImage (${tag})`;
+            metaSize.textContent = formatBytes(linuxAppImage.size) || ".AppImage";
+
+            const altChips = [];
+            if (linuxDeb) altChips.push({ label: "Descargar .deb (Ubuntu/Debian)", url: linuxDeb.browser_download_url });
+            if (linuxRpm) altChips.push({ label: "Descargar .rpm (Fedora)", url: linuxRpm.browser_download_url });
+            if (altChips.length > 0) {
+              linuxAlt.style.display = "flex";
+              altChips.forEach((c) => {
+                const link = document.createElement("a");
+                link.className = "chip-link";
+                link.href = c.url;
+                link.textContent = c.label;
+                linuxAlt.appendChild(link);
+              });
+            }
+          } else if (winExe) {
+            primaryBtn.href = release.html_url || RELEASES_URL;
+            primaryLabel.textContent = `Ver instaladores de ${tag} (Windows y Linux)`;
+            metaSize.textContent = "Windows .exe · Linux";
+          } else {
+            primaryBtn.href = release.html_url || RELEASES_URL;
+            primaryLabel.textContent = `Descargar ${tag} en GitHub Releases`;
+            metaSize.textContent = "Instaladores oficiales";
+          }
+        })
+        .catch(() => {
+          versionBadge.textContent = "Descarga oficial vía GitHub Releases";
+          primaryBtn.href = RELEASES_URL;
+          primaryLabel.textContent = "Descargar última versión en GitHub";
+          metaSize.textContent = "Windows y Linux";
+        });
+    })();
+  </script>
+</body>
+</html>

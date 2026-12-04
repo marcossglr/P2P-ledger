@@ -13,7 +13,7 @@ Plataforma de escritorio integral y local para comerciantes y mesas de arbitraje
 
 > **Estado actual:** El proyecto se encuentra en fase **Alpha** (pruebas tempranas). Aunque es funcional para operaciones diarias, se recomienda mantener respaldos frecuentes desde **Configuración → Respaldos** y no abandonar aún tu hoja de cálculo habitual durante los primeros días de prueba.
 
-1. Ve a la sección de [**Releases en GitHub**](https://github.com/marcossglr/P2P-ledger/releases/latest).
+1. Entra a la [**Página Oficial de Descarga**](https://marcossglr.github.io/P2P-ledger/) (detecta automáticamente tu sistema operativo) o ve directamente a [**Releases en GitHub**](https://github.com/marcossglr/P2P-ledger/releases/latest).
 2. Descarga el instalador para tu sistema operativo:
    * **Windows (Recomendado):** `P2P Ledger_*_x64-setup.exe` (instalador NSIS con soporte de auto-actualización).
      * *Nota sobre Windows Defender (SmartScreen):* Al ser software open-source sin certificado comercial pago, Windows puede mostrar *"Windows protegió tu PC"*. Haz clic en **Más información → Ejecutar de todas formas**.
@@ -38,7 +38,7 @@ Plataforma de escritorio integral y local para comerciantes y mesas de arbitraje
 * **Monitor de Mercado P2P en Vivo:**
   * Libro de órdenes y gráfico interactivo de profundidad de mercado para pares fiat/cripto (USDT/VES).
 * **Aplicación Nativa de Escritorio (Multiplataforma):**
-  * Empaquetado nativo ultra-ligero con **Tauri v2** para Linux (`.rpm`, `.deb`, `.AppImage`) y Windows (`.exe`, `.msi`).
+  * Empaquetado nativo ultra-ligero con **Tauri v2** para Linux (`.rpm`, `.deb`, `.AppImage`) y Windows (`.exe`).
   * Backend y base de datos relacional SQLite integrados de forma nativa en **Rust**, eliminando intérpretes externos, problemas de puertos o empaquetadores frágiles.
   * Soporte de **auto-actualizaciones firmadas** integradas directamente desde la aplicación.
 * **Privacidad e Integridad Local:**

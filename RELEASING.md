@@ -13,6 +13,10 @@ Antes de lanzar tu primera versión, confirma en tu repositorio de GitHub:
    - `TAURI_SIGNING_PRIVATE_KEY`: clave privada minisign correspondiente a la `pubkey` en [`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json).
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: contraseña de la clave (déjala vacía o configurada según cómo creaste el par de claves).
 3. El repositorio debe ser **público** si quieres que tus amigos descarguen instaladores y reciban auto-actualizaciones sin autenticarse en GitHub.
+4. *(Opcional recomendado)* Activa la página de descarga limpia en **Settings → Pages**:
+   - **Source:** *Deploy from a branch*
+   - **Branch:** `main` y carpeta `/docs`
+   - Esto publicará `https://marcossglr.github.io/P2P-ledger/` con detección automática de sistema operativo y enlace directo al último release.
 
 ---
 
@@ -53,7 +57,8 @@ Esto hará automáticamente:
 1. Entra a la pestaña **Actions** en GitHub y espera a que terminen en verde:
    - `Validar versiones y preparar borrador`
    - `Compilar para Linux (.rpm / .deb / .AppImage)`
-   - `Compilar para Windows (.exe / .msi)`
+   - `Compilar para Windows (.exe)`
+   - `Generar y validar latest.json multiplataforma`
 2. Ve a la pestaña **Releases** en GitHub. Verás un **Draft (Borrador)** titulado `P2P Ledger v0.1.0-alpha.1` con todos los instaladores y el archivo `latest.json` ya adjuntos.
 3. Haz clic en **Edit (lápiz)** en el borrador:
    - Reemplaza la sección `## Novedades en esta versión` con 3–5 viñetas claras para tus usuarios.

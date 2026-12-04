@@ -95,6 +95,7 @@ jobs:
           - *(Escribe aquí los cambios principales antes de pulsar "Publish release")*
 
           ## Descarga e Instalación
+          - **Página de descarga rápida:** [marcossglr.github.io/P2P-ledger](https://marcossglr.github.io/P2P-ledger/)
           - **Windows (Recomendado):** Descarga el instalador `*_x64-setup.exe` (NSIS).
             > **Nota sobre Windows Defender (SmartScreen):** Al ser una compilación independiente sin certificado comercial, Windows puede mostrar *"Windows protegió tu PC"*. Haz clic en **Más información → Ejecutar de todas formas**.
           - **Linux:** Elige el paquete de tu distribución (`.AppImage`, `.deb` o `.rpm`).
@@ -157,9 +158,10 @@ jobs:
           releaseName: 'P2P Ledger ${{ needs.prepare-release.outputs.tag }}'
           releaseDraft: true
           prerelease: ${{ needs.prepare-release.outputs.prerelease == 'true' }}
+          includeUpdaterJson: false
 
   build-windows:
-    name: Compilar para Windows (.exe / .msi)
+    name: Compilar para Windows (.exe)
     needs: prepare-release
     runs-on: windows-latest
     steps:
@@ -194,7 +196,7 @@ jobs:
       - name: Instalar dependencias del Frontend
         run: npm ci
 
-      - name: Compilar instalador nativo Windows con Tauri (.exe / .msi)
+      - name: Compilar instalador nativo Windows con Tauri (.exe)
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -205,3 +207,84 @@ jobs:
           releaseName: 'P2P Ledger ${{ needs.prepare-release.outputs.tag }}'
           releaseDraft: true
           prerelease: ${{ needs.prepare-release.outputs.prerelease == 'true' }}
+          includeUpdaterJson: false
+
+  publish-updater-manifest:
+    name: Generar y validar latest.json multiplataforma
+    needs: [prepare-release, build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Construir latest.json determinista y subir al borrador
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p /tmp/updater-sigs
+          gh release download "$TAG" --repo "$REPO" --pattern '*.sig' --dir /tmp/updater-sigs --clobber
+          gh release view "$TAG" --repo "$REPO" --json assets > /tmp/release-assets.json
+
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import sys
+          import urllib.parse
+
+          tag = os.environ["TAG"]
+          repo = os.environ["REPO"]
+          version = tag.lstrip("v")
+
+          with open("/tmp/release-assets.json", "r", encoding="utf-8") as f:
+              assets = [a["name"] for a in json.load(f).get("assets", [])]
+
+          def find_asset(suffix):
+              matches = [name for name in assets if name.endswith(suffix)]
+              if not matches:
+                  print(f"::error::No se encontró ningún artefacto con sufijo '{suffix}' en el release {tag}. Assets: {assets}", file=sys.stderr)
+                  sys.exit(1)
+              return matches[0]
+
+          win_bin = find_asset("-setup.exe")
+          win_sig = find_asset("-setup.exe.sig")
+          linux_bin = find_asset(".AppImage")
+          linux_sig = find_asset(".AppImage.sig")
+
+          def read_sig(filename):
+              path = os.path.join("/tmp/updater-sigs", filename)
+              with open(path, "r", encoding="utf-8") as f:
+                  content = f.read().strip()
+              if not content:
+                  print(f"::error::El archivo de firma {filename} está vacío.", file=sys.stderr)
+                  sys.exit(1)
+              return content
+
+          def download_url(filename):
+              encoded = urllib.parse.quote(filename)
+              return f"https://github.com/{repo}/releases/download/{tag}/{encoded}"
+
+          manifest = {
+              "version": version,
+              "notes": f"P2P Ledger {tag}. Consulta las notas completas en GitHub Releases.",
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": {
+                  "linux-x86_64": {
+                      "signature": read_sig(linux_sig),
+                      "url": download_url(linux_bin),
+                  },
+                  "windows-x86_64": {
+                      "signature": read_sig(win_sig),
+                      "url": download_url(win_bin),
+                  },
+              },
+          }
+
+          with open("/tmp/latest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+
+          print("latest.json generado correctamente:")
+          print(json.dumps(manifest, indent=2))
+          PY
+
+          gh release upload "$TAG" /tmp/latest.json --repo "$REPO" --clobber
