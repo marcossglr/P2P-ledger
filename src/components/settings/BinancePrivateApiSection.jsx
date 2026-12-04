@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   KeyRound,
   RefreshCw,
@@ -8,8 +8,7 @@ import {
   Lock,
   Clock,
 } from 'lucide-react';
-import { listen } from '@tauri-apps/api/event';
-import { binanceApi } from '../../services/api';
+import { useBinanceSyncForm } from '../../hooks/useBinanceSyncForm';
 import { Button, Input, Badge, SyncProgressBar } from '../ui';
 
 export default function BinancePrivateApiSection({
@@ -20,137 +19,30 @@ export default function BinancePrivateApiSection({
   setMessage,
   setError,
 }) {
-  const [apiKey, setApiKey] = useState('');
-  const [apiSecret, setApiSecret] = useState('');
   const [showSecret, setShowSecret] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [showKeyForm, setShowKeyForm] = useState(!health.binance_api_configured);
-  const [syncProgress, setSyncProgress] = useState(null);
 
   const apiConfigured = Boolean(health.binance_api_configured);
   const maskedKey = health.masked_api_key || '';
-  const canSubmit = Boolean(apiKey.trim() && apiSecret.trim());
 
-  useEffect(() => {
-    let unlistenFn = null;
-    let isMounted = true;
-
-    async function setupListener() {
-      try {
-        unlistenFn = await listen('binance-sync-progress', (event) => {
-          if (!isMounted) return;
-          if (event && event.payload) {
-            setSyncProgress(event.payload);
-            if (event.payload.stage === 'ERROR' && setError) {
-              setError(event.payload.message || 'Error durante la sincronización');
-            }
-          }
-        });
-      } catch {
-        // En entorno no-Tauri
-      }
-    }
-
-    setupListener();
-
-    return () => {
-      isMounted = false;
-      if (unlistenFn) unlistenFn();
-    };
-  }, [setError]);
-
-  const handlePasteKey = async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        // Sanitizar espacios en blanco, tabulaciones y saltos de línea de la clave
-        const clean = text.replace(/[\r\n\t\s]/g, '');
-        setApiKey(clean);
-      }
-    } catch {
-      // Ignorar restricciones de portapapeles
-    }
-  };
-
-  const handleConnectAndSync = async (e, forceFull = false) => {
-    if (e && e.preventDefault) e.preventDefault();
-    if (setError) setError(null);
-    if (setMessage) setMessage(null);
-
-    const isNewKeys = canSubmit;
-    const shouldDoFull180d = forceFull || isNewKeys;
-
-    if (shouldDoFull180d) {
-      const confirmed = window.confirm(
-        'Se descargará el historial completo de los últimos 180 días desde Binance. ' +
-          'Puede tardar unos momentos y realiza consultas a la API. ¿Deseas continuar?'
-      );
-      if (!confirmed) return;
-    }
-
-    setLoading(true);
-    setSyncProgress({
-      stage: 'VALIDATING',
-      current_window: 0,
-      total_windows: 1,
-      percent: 5,
-      orders_found: 0,
-      message: 'Conectando con Binance...',
-    });
-
-    try {
-      if (canSubmit) {
-        await binanceApi.saveConfig(apiKey.trim(), apiSecret.trim());
-        if (setMessage) setMessage('Credenciales de Binance guardadas localmente.');
-      }
-
-      const syncResult = await binanceApi.syncOrders({
-        force_full_180d: shouldDoFull180d,
-        days: 180,
-      });
-
-      if (setMessage) {
-        setMessage(
-          `Sincronización ${syncResult.sync_mode === 'INCREMENTAL' ? 'incremental' : 'completa de 180 días'} finalizada: ${syncResult.new_orders || 0} nuevas órdenes.`
-        );
-      }
-      setApiKey('');
-      setApiSecret('');
-      setShowKeyForm(false);
-      setSyncProgress({
-        stage: 'DONE',
-        current_window: 1,
-        total_windows: 1,
-        percent: 100,
-        orders_found: syncResult.fetched_count || 0,
-        message: `Sincronización finalizada: ${syncResult.fetched_count || 0} órdenes procesadas (${syncResult.new_orders || 0} nuevas).`,
-      });
-      if (onSyncComplete) onSyncComplete();
-    } catch (err) {
-      if (setError) setError(err.message || 'Error al conectar con Binance API');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDisconnectApi = async () => {
-    if (!window.confirm('¿Desvincular llaves de Binance? El historial guardado no se borrará.')) {
-      return;
-    }
-    if (setError) setError(null);
-    if (setMessage) setMessage(null);
-    setLoading(true);
-    try {
-      await binanceApi.deleteConfig();
-      if (setMessage) setMessage('Credenciales desvinculadas correctamente.');
-      setShowKeyForm(true);
-      if (onSyncComplete) onSyncComplete();
-    } catch (err) {
-      if (setError) setError(err.message || 'Error al desvincular credenciales');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const {
+    apiKey,
+    setApiKey,
+    apiSecret,
+    setApiSecret,
+    showKeyForm,
+    setShowKeyForm,
+    loading,
+    syncProgress,
+    hasNewKeys: canSubmit,
+    handlePasteKey,
+    handleConnectAndSync,
+    handleDisconnectApi,
+  } = useBinanceSyncForm({
+    apiConfigured,
+    onSyncComplete,
+    onMessage: setMessage,
+    onError: setError,
+  });
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 shadow-sm space-y-4">

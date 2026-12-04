@@ -3,6 +3,31 @@ import { listen } from '@tauri-apps/api/event';
 import { healthApi, binanceApi, isTauriDesktop } from '../services/api';
 import { playNewTradeSound, playCompletedTradeSound } from '../utils/audioAlerts';
 
+const PREF_STORAGE_KEYS = {
+  syncIntervalSeconds: 'binance_sync_interval_seconds',
+  soundEnabled: 'p2p_sound_alerts_enabled',
+  soundNewOrderEnabled: 'p2p_sound_new_order_enabled',
+  soundCompletedOrderEnabled: 'p2p_sound_completed_order_enabled',
+  toastsEnabled: 'p2p_toasts_enabled',
+  appTheme: 'p2p_app_theme',
+  timeFormat: 'p2p_time_format',
+  timeShowSeconds: 'p2p_time_show_seconds',
+};
+
+function loadInitialPreferences() {
+  const savedInterval = localStorage.getItem(PREF_STORAGE_KEYS.syncIntervalSeconds);
+  return {
+    syncIntervalSeconds: savedInterval !== null ? parseInt(savedInterval, 10) : 15,
+    soundEnabled: localStorage.getItem(PREF_STORAGE_KEYS.soundEnabled) !== 'false',
+    soundNewOrderEnabled: localStorage.getItem(PREF_STORAGE_KEYS.soundNewOrderEnabled) !== 'false',
+    soundCompletedOrderEnabled: localStorage.getItem(PREF_STORAGE_KEYS.soundCompletedOrderEnabled) !== 'false',
+    toastsEnabled: localStorage.getItem(PREF_STORAGE_KEYS.toastsEnabled) !== 'false',
+    appTheme: localStorage.getItem(PREF_STORAGE_KEYS.appTheme) || 'DEEP_SLATE',
+    timeFormat: localStorage.getItem(PREF_STORAGE_KEYS.timeFormat) === '12H' ? '12H' : '24H',
+    timeShowSeconds: localStorage.getItem(PREF_STORAGE_KEYS.timeShowSeconds) === 'true',
+  };
+}
+
 export function useAppLifecycle() {
   const [health, setHealth] = useState(() => {
     const cachedConfigured = localStorage.getItem('p2p_binance_api_configured') === 'true';
@@ -22,40 +47,17 @@ export function useAppLifecycle() {
   const [syncError, setSyncError] = useState(null);
   const [syncToast, setSyncToast] = useState(null);
   const [hasActiveTrades, setHasActiveTrades] = useState(false);
+  const [preferences, setPreferences] = useState(loadInitialPreferences);
 
-  // Configuraciones persistidas
-  const [syncIntervalSeconds, setSyncIntervalSeconds] = useState(() => {
-    const saved = localStorage.getItem('binance_sync_interval_seconds');
-    return saved !== null ? parseInt(saved, 10) : 15;
-  });
+  const updatePreference = useCallback((key, value) => {
+    setPreferences((prev) => ({ ...prev, [key]: value }));
+    const storageKey = PREF_STORAGE_KEYS[key];
+    if (storageKey) {
+      localStorage.setItem(storageKey, String(value));
+    }
+  }, []);
 
-  const [soundEnabled, setSoundEnabled] = useState(() => {
-    return localStorage.getItem('p2p_sound_alerts_enabled') !== 'false';
-  });
-
-  const [soundNewOrderEnabled, setSoundNewOrderEnabled] = useState(() => {
-    return localStorage.getItem('p2p_sound_new_order_enabled') !== 'false';
-  });
-
-  const [soundCompletedOrderEnabled, setSoundCompletedOrderEnabled] = useState(() => {
-    return localStorage.getItem('p2p_sound_completed_order_enabled') !== 'false';
-  });
-
-  const [toastsEnabled, setToastsEnabled] = useState(() => {
-    return localStorage.getItem('p2p_toasts_enabled') !== 'false';
-  });
-
-  const [appTheme, setAppTheme] = useState(() => {
-    return localStorage.getItem('p2p_app_theme') || 'DEEP_SLATE';
-  });
-
-  const [timeFormat, setTimeFormat] = useState(() => {
-    return localStorage.getItem('p2p_time_format') === '12H' ? '12H' : '24H';
-  });
-
-  const [timeShowSeconds, setTimeShowSeconds] = useState(() => {
-    return localStorage.getItem('p2p_time_show_seconds') === 'true';
-  });
+  const { syncIntervalSeconds, appTheme } = preferences;
 
   const prevInProgressCountRef = useRef(0);
   const prevTotalOrdersRef = useRef(null);
@@ -299,21 +301,7 @@ export function useAppLifecycle() {
     syncToast,
     showToast,
     runIncrementalSync,
-    syncIntervalSeconds,
-    setSyncIntervalSeconds,
-    soundEnabled,
-    setSoundEnabled,
-    soundNewOrderEnabled,
-    setSoundNewOrderEnabled,
-    soundCompletedOrderEnabled,
-    setSoundCompletedOrderEnabled,
-    toastsEnabled,
-    setToastsEnabled,
-    appTheme,
-    setAppTheme,
-    timeFormat,
-    setTimeFormat,
-    timeShowSeconds,
-    setTimeShowSeconds,
+    preferences,
+    updatePreference,
   };
 }

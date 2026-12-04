@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   KeyRound,
   RefreshCw,
@@ -7,8 +7,8 @@ import {
   AlertCircle,
   Upload,
 } from 'lucide-react';
-import { listen } from '@tauri-apps/api/event';
-import { binanceApi, reconciliationApi } from '../../services/api';
+import { reconciliationApi } from '../../services/api';
+import { useBinanceSyncForm } from '../../hooks/useBinanceSyncForm';
 import { Modal, Button, Input, Badge, SyncProgressBar } from '../ui';
 
 export default function BinanceApiModal({
@@ -18,97 +18,28 @@ export default function BinanceApiModal({
   maskedKey,
   onSyncComplete,
 }) {
-  const [apiKey, setApiKey] = useState('');
-  const [apiSecret, setApiSecret] = useState('');
-  const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
-  const [showKeyForm, setShowKeyForm] = useState(!apiConfigured);
-  const [syncProgress, setSyncProgress] = useState(null);
 
-  useEffect(() => {
-    let unlistenFn = null;
-    let isMounted = true;
-
-    async function setupListener() {
-      try {
-        unlistenFn = await listen('binance-sync-progress', (event) => {
-          if (!isMounted) return;
-          if (event && event.payload) {
-            setSyncProgress(event.payload);
-            if (event.payload.stage === 'ERROR') {
-              setError(event.payload.message || 'Error durante la sincronización');
-            }
-          }
-        });
-      } catch {
-        // En entorno de test/web no Tauri
-      }
-    }
-
-    if (isOpen) {
-      setupListener();
-    }
-
-    return () => {
-      isMounted = false;
-      if (unlistenFn) unlistenFn();
-    };
-  }, [isOpen]);
-
-  const handleConnectAndSync = async (e, forceFull = false) => {
-    if (e && e.preventDefault) e.preventDefault();
-    const hasNewKeys = Boolean(apiKey.trim() && apiSecret.trim());
-    if (forceFull || hasNewKeys) {
-      const confirmed = window.confirm(
-        'Se descargará el historial completo de los últimos 180 días desde Binance. ' +
-          'Puede tardar y realiza muchas consultas a la API. ¿Deseas continuar?'
-      );
-      if (!confirmed) return;
-    }
-
-    setError(null);
-    setMessage(null);
-    setLoading(true);
-    setSyncProgress({
-      stage: 'VALIDATING',
-      current_window: 0,
-      total_windows: 1,
-      percent: 5,
-      orders_found: 0,
-      message: 'Verificando acceso de Comerciante P2P en Binance...',
-    });
-
-    try {
-      const payload = forceFull ? { force_full_180d: true, days: 180 } : {};
-      if (hasNewKeys) {
-        payload.api_key = apiKey.trim();
-        payload.api_secret = apiSecret.trim();
-      }
-
-      const data = await binanceApi.syncOrders(payload);
-
-      setApiKey('');
-      setApiSecret('');
-      setShowKeyForm(false);
-      setSyncProgress({
-        stage: 'DONE',
-        current_window: 1,
-        total_windows: 1,
-        percent: 100,
-        orders_found: data.fetched_count || 0,
-        message: `Sincronización finalizada: ${data.fetched_count} órdenes procesadas (${data.new_orders} nuevas).`,
-      });
-      setMessage(
-        `Sincronización ${data.sync_mode === 'INCREMENTAL' ? 'incremental' : 'completa de 180 días'} completada: ${data.fetched_count} órdenes verificadas (${data.new_orders} nuevas).`
-      );
-      if (onSyncComplete) onSyncComplete();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const {
+    apiKey,
+    setApiKey,
+    apiSecret,
+    setApiSecret,
+    showKeyForm,
+    setShowKeyForm,
+    loading,
+    setLoading,
+    syncProgress,
+    hasNewKeys,
+    handleConnectAndSync,
+  } = useBinanceSyncForm({
+    apiConfigured,
+    enabled: isOpen,
+    onSyncComplete,
+    onMessage: setMessage,
+    onError: setError,
+  });
 
   const handleCsvFallback = async (file) => {
     if (!file) return;
@@ -137,7 +68,7 @@ export default function BinanceApiModal({
     }
   };
 
-  const canSubmit = apiConfigured || (apiKey.trim().length > 0 && apiSecret.trim().length > 0);
+  const canSubmit = apiConfigured || hasNewKeys;
 
   const binanceModalFooter = (
     <div className="flex items-center justify-end gap-2">

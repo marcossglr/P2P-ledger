@@ -18,6 +18,7 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
+    document.getElementById('native-splash')?.remove();
     console.error('ErrorBoundary capturó una excepción:', error, errorInfo);
   }
 

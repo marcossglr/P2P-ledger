@@ -107,23 +107,10 @@ export default function App() {
     syncToast,
     showToast,
     runIncrementalSync,
-    syncIntervalSeconds,
-    setSyncIntervalSeconds,
-    soundEnabled,
-    setSoundEnabled,
-    soundNewOrderEnabled,
-    setSoundNewOrderEnabled,
-    soundCompletedOrderEnabled,
-    setSoundCompletedOrderEnabled,
-    toastsEnabled,
-    setToastsEnabled,
-    appTheme,
-    setAppTheme,
-    timeFormat,
-    setTimeFormat,
-    timeShowSeconds,
-    setTimeShowSeconds,
+    preferences,
+    updatePreference,
   } = useAppLifecycle();
+  const { appTheme, soundEnabled, timeFormat, timeShowSeconds } = preferences;
 
   const handleWorkspaceSwitched = useCallback(async (newWorkspaceId) => {
     // Restaurar filtros y monedas según el workspace o recargar estado
@@ -236,8 +223,7 @@ export default function App() {
         soundEnabled={soundEnabled}
         onToggleSound={() => {
           const next = !soundEnabled;
-          setSoundEnabled(next);
-          localStorage.setItem('p2p_sound_alerts_enabled', String(next));
+          updatePreference('soundEnabled', next);
           if (next) {
             playCompletedTradeSound();
             showToast('Alertas de audio activadas');
@@ -335,46 +321,8 @@ export default function App() {
                 initialSection={settingsSection}
                 health={health}
                 refreshTrigger={refreshTrigger}
-                syncIntervalSeconds={syncIntervalSeconds}
-                onUpdateSyncInterval={(val) => {
-                  setSyncIntervalSeconds(val);
-                  localStorage.setItem('binance_sync_interval_seconds', String(val));
-                }}
-                soundEnabled={soundEnabled}
-                onToggleSound={(val) => {
-                  setSoundEnabled(val);
-                  localStorage.setItem('p2p_sound_alerts_enabled', String(val));
-                }}
-                soundNewOrderEnabled={soundNewOrderEnabled}
-                onToggleSoundNewOrder={(val) => {
-                  setSoundNewOrderEnabled(val);
-                  localStorage.setItem('p2p_sound_new_order_enabled', String(val));
-                }}
-                soundCompletedOrderEnabled={soundCompletedOrderEnabled}
-                onToggleSoundCompletedOrder={(val) => {
-                  setSoundCompletedOrderEnabled(val);
-                  localStorage.setItem('p2p_sound_completed_order_enabled', String(val));
-                }}
-                toastsEnabled={toastsEnabled}
-                onToggleToasts={(val) => {
-                  setToastsEnabled(val);
-                  localStorage.setItem('p2p_toasts_enabled', String(val));
-                }}
-                appTheme={appTheme}
-                onUpdateAppTheme={(val) => {
-                  setAppTheme(val);
-                  localStorage.setItem('p2p_app_theme', val);
-                }}
-                timeFormat={timeFormat}
-                onUpdateTimeFormat={(val) => {
-                  setTimeFormat(val);
-                  localStorage.setItem('p2p_time_format', val);
-                }}
-                timeShowSeconds={timeShowSeconds}
-                onToggleTimeShowSeconds={(val) => {
-                  setTimeShowSeconds(val);
-                  localStorage.setItem('p2p_time_show_seconds', String(val));
-                }}
+                preferences={preferences}
+                onUpdatePreference={updatePreference}
                 onSyncComplete={() => {
                   setRefreshTrigger((prev) => prev + 1);
                   checkHealth();
