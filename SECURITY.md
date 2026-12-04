@@ -14,7 +14,7 @@ Por favor, reporta el hallazgo de manera privada siguiendo estos pasos:
    📧 **marcossglr@gmail.com**
 2. Incluye en el asunto: `[Vulnerabilidad de Seguridad] P2P Ledger - Breve descripción`.
 3. Detalla en el mensaje:
-   * Tipo de problema (ej. Path traversal, debilidad en autenticación, fuga de tokens, etc.).
+   * Tipo de problema (ej. Path traversal, fuga de credenciales, bypass de permisos IPC/CSP, etc.).
    * Pasos claros para reproducir el fallo (proof of concept o instrucciones).
    * Impacto potencial estimado sobre el usuario o sus fondos/datos.
 
@@ -33,11 +33,13 @@ Por favor, reporta el hallazgo de manera privada siguiendo estos pasos:
 Para mantener el ecosistema de este proyecto seguro y al día:
 
 1. **Actualizaciones Semanales Automatizadas (Dependabot):**
-   * Configurado en [`.github/dependabot.yml`](.github/dependabot.yml) para monitorear semanalmente parches de seguridad en `pip` (Backend), `npm` (Frontend), `cargo` (Tauri Desktop) y `GitHub Actions`.
+   * Configurado en [`.github/dependabot.yml`](.github/dependabot.yml) para monitorear semanalmente parches de seguridad en `npm` (Frontend), `cargo` (Backend/Tauri Rust) y `GitHub Actions`.
 2. **Auditoría Continua (CI/CD):**
-   * El pipeline de integración continua ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) ejecuta automáticamente `pip-audit` y `npm audit --omit=dev --audit-level=high` en cada PR o commit a las ramas principales para auditar el código y dependencias en producción.
-3. **Script de Verificación Local:**
-   * Se incluye la utilidad [`scripts/security_check.sh`](scripts/security_check.sh) para verificar permisos de archivos locales sensibles (`chmod 600` en SQLite y `700` en respaldos) y buscar posibles credenciales expuestas antes de desplegar o commitear.
+   * El pipeline de integración continua ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) ejecuta automáticamente `cargo test`, pruebas de frontend y `npm audit --omit=dev --audit-level=high` en cada PR o commit a las ramas principales.
+3. **Actualizaciones Firmadas:**
+   * Los paquetes de auto-actualización se firman criptográficamente con **minisign** y se verifican mediante la clave pública incrustada en [`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json).
+4. **Script de Verificación Local:**
+   * Se incluye la utilidad [`scripts/security_check.sh`](scripts/security_check.sh) para detectar posibles credenciales hardcodeadas y auditar dependencias (`npm audit` y `cargo audit`) antes de publicar.
 
 ---
 

@@ -1,5 +1,10 @@
 # P2P Ledger: Terminal Financiero, Arqueo de Saldos y Arbitraje P2P
 
+[![CI Pipeline](https://github.com/marcossglr/P2P-ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/marcossglr/P2P-ledger/actions/workflows/ci.yml)
+[![Último Release](https://img.shields.io/github/v/release/marcossglr/P2P-ledger?include_prereleases&label=Release&color=f59e0b)](https://github.com/marcossglr/P2P-ledger/releases/latest)
+[![Licencia: GPL v3](https://img.shields.io/badge/Licencia-GPLv3-blue.svg)](./LICENSE)
+[![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)](https://v2.tauri.app/)
+
 Plataforma de escritorio integral y local para comerciantes y mesas de arbitraje P2P (Binance y Banca Venezolana/Multidivisa). Diseñada bajo filosofía **Desktop-First (Terminal Financiero)** para auditar en tiempo real ganancias netas en USDT, monitorear la profundidad de mercado P2P, calcular spreads comerciales efectivos, controlar inventarios bancarios mediante puntos de anclaje de saldo y sincronizar órdenes con total privacidad.
 
 ---
@@ -51,7 +56,7 @@ Plataforma de escritorio integral y local para comerciantes y mesas de arbitraje
 * **Frontend:**
   * [React 18](https://react.dev/) + [Vite](https://vitejs.dev/) + [Tailwind CSS](https://tailwindcss.com/)
   * Sistema centralizado de componentes primitivos (`src/components/ui/`) bajo diseño compacto, denso y sin barras de scroll forzadas.
-  * [Lucide Icons](https://lucide.dev/) y Recharts para analítica financiera.
+  * [Lucide Icons](https://lucide.dev/) y visualizaciones SVG nativas para analítica financiera y profundidad de mercado.
   * [Vitest](https://vitest.dev/) para pruebas unitarias.
 * **Documentación Matemática y Financiera Integrada:**
   * Accesible directamente desde la interfaz del sistema en la sección de **Configuración > Documentación del Sistema**, detallando las fórmulas de Costo Promedio Ponderado (WAC), Precio Ponderado de Venta (WAP), comisiones interbancarias y P&L de ciclo cerrado.
@@ -148,10 +153,11 @@ GitHub Actions validará la consistencia de versiones, compilará los instalador
 
 ## 🔒 Privacidad y Almacenamiento Local
 
-* **100% Local:** No existe telemetría externa. La base de datos SQLite reside exclusivamente en el directorio estándar del usuario:
-  * **Linux:** `~/.local/share/p2p-ledger/p2p_ledger.db`
-  * **Windows:** `%APPDATA%/p2p-ledger/p2p_ledger.db`
-* **Credenciales Protegidas:** Las credenciales de Binance se almacenan exclusivamente en la base de datos SQLite local de forma cifrada/privada.
+* **100% Local:** No existe telemetría externa. Las bases de datos SQLite (por workspace) y sus respaldos residen exclusivamente en el directorio estándar de datos de la aplicación:
+  * **Linux:** `~/.local/share/io.github.marcossglr.p2pledger/`
+  * **Windows:** `%APPDATA%\io.github.marcossglr.p2pledger\`
+* **Credenciales Protegidas:** Las credenciales de Binance se almacenan exclusivamente en la base de datos SQLite local de forma privada.
+* **Transparencia y Alcance:** P2P Ledger es una herramienta local de registro, arqueo y conciliación contable. **No ejecuta órdenes, no mueve fondos ni realiza retiros**; al conectar Binance, utiliza siempre claves API de **solo lectura (sin permisos de retiro ni trading)**.
 
 ---
 

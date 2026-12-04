@@ -1,27 +1,18 @@
-# Byte-compiled / optimized / DLL files
-__pycache__/
-*.py[cod]
-*$py.class
-
-# Python environments
-.venv/
-venv/
-ENV/
-env/
-backend/.venv/
-backend/venv/
-
-# Testing & Coverage
-.pytest_cache/
-backend/.pytest_cache/
-.coverage
-htmlcov/
-
 # Node & Frontend dependencies and builds
 node_modules/
 dist/
 build/
 .vite/
+
+# Tauri & Rust build artifacts
+target/
+src-tauri/target/
+src-tauri/binaries/
+*.bundle
+
+# Python helper scripts cache
+__pycache__/
+*.py[cod]
 
 # Databases, Backups & local persistent storage
 *.db
@@ -31,17 +22,10 @@ build/
 *.sqlite3
 backups/
 
-# Credentials & Sensitive Local Caches
+# Local environment & secrets
 .env
 .env.local
 .env.*.local
-.binance_credentials.json
-.binance_funding_cache.json
-.binance_user_ads_cache.json
-.binance_p2p_public_config.json
-
-# Graphify & tool generated outputs
-graphify-out/
 
 # AI assistants, local rules & scratch notes
 CLAUDE.md
@@ -53,18 +37,12 @@ notes/
 scratch/
 *.scratch.*
 
-# Logs and temporary files
+# Logs, OS & temporary files
 *.log
 *.tmp
 *.temp
 .DS_Store
 Thumbs.db
-
-# Tauri & Rust build artifacts
-target/
-src-tauri/target/
-src-tauri/binaries/
-*.bundle
 
 # IDE & Editor files
 .idea/

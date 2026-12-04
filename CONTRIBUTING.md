@@ -1,6 +1,6 @@
 # Guía de Contribución
 
-¡Gracias por tu interés en contribuir a **P2P Ledger**! Este es un proyecto de código abierto bajo licencia **GPLv3**, diseñado como un terminal financiero y de conciliación desktop-first.
+¡Gracias por tu interés en contribuir a **P2P Ledger**! Este es un proyecto de código abierto bajo licencia **GPLv3**, diseñado como un terminal financiero y de conciliación desktop-first construido con **Tauri v2 (Rust)** y **React**.
 
 ---
 
@@ -16,8 +16,7 @@
    ```bash
    ./run.sh
    ```
-   * Frontend: `http://localhost:5173`
-   * Backend Docs: `http://localhost:8000/docs`
+   Esto levantará el frontend con Vite HMR (`http://localhost:5173`) junto con la ventana nativa de escritorio y el backend IPC en Rust.
 
 ---
 
@@ -30,16 +29,18 @@ Antes de proponer cualquier cambio o enviar un Pull Request, asegúrate de que l
 ```
 
 Esto ejecutará:
-* Pruebas de Backend (Python `unittest`): conciliación, seguridad, inventario bancario.
-* Pruebas de Frontend (`Vitest`): formateadores numéricos, fechas y utilidades.
+* **Pruebas de Backend (`cargo test` en Rust):** conciliación, inventario bancario, analítica y base de datos SQLite.
+* **Pruebas de Frontend (`Vitest`):** métricas operativas, estados de órdenes, formateadores numéricos y componentes UI.
 
 ---
 
 ## 🎨 Estándares de Diseño y UI
 
-* **Filosofía Desktop-First:** Diseñado como terminal financiero sobrio y de alta densidad para escritorio.
-* **Componentes UI centralizados:** Todo nuevo formulario o botón debe consumir los componentes primitivos de `frontend/src/components/ui/` (`Button`, `Input`, `Select`, `Badge`, `Card`, `Modal`).
-* **Tipografía numérica:** Los montos, precios y tasas deben usar fuente monoespaciada (`font-mono` / `tabular-nums`).
+Consulta [`AGENTS.md`](./AGENTS.md) para las reglas completas de interfaz. En resumen:
+
+* **Filosofía Desktop-First:** Diseñado como terminal financiero sobrio y de alta densidad para escritorio (sin scrollbars horizontales forzadas en toolbars).
+* **Componentes UI centralizados:** Todo formulario, botón, modal o badge debe consumir los primitivos de [`src/components/ui/`](./src/components/ui/index.js) (`Button`, `Input`, `Select`, `Badge`, `Card`, `Modal`).
+* **Tipografía unificada:** Se utiliza exclusivamente **Inter** en toda la aplicación, con alineación numérica tabular (`tabular-nums`) para montos, precios, tasas y órdenes.
 
 ---
 
@@ -47,7 +48,7 @@ Esto ejecutará:
 
 1. Crea una rama descriptiva para tu cambio:
    ```bash
-   git checkout -b feature/nuevo-banco-conciliador
+   git checkout -b feat/nuevo-banco-conciliador
    # o
    git checkout -b fix/calculo-tasa-promedio
    ```

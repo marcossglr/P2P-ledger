@@ -17,8 +17,8 @@ echo "  ℹ️ Las bases de datos y respaldos se gestionan en el directorio de u
 echo ""
 echo "🔑 2. Buscando posibles credenciales o claves expuestas..."
 SUSPICIOUS=$(grep -rnE "(binance.*api[_-]?secret|jwt_secret|private_key|secret_key)\s*[:=]\s*['\"][a-zA-Z0-9_\-]{16,}['\"]" "$ROOT_DIR" \
-    --exclude-dir={.git,node_modules,target,dist,build,graphify-out} \
-    --exclude={.env.example,SECURITY.md,*.jsonl} || true)
+    --exclude-dir={.git,node_modules,target,dist,build} \
+    --exclude={SECURITY.md,*.jsonl} || true)
 
 if [ -n "$SUSPICIOUS" ]; then
     echo "  ⚠️ Se encontraron posibles secretos codificados:"
