@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Radio,
   History,
@@ -62,21 +61,28 @@ const NAV_ITEMS = [
   { id: 'TREASURY', label: 'Tesorería', icon: Building2 },
 ];
 
+function getViewFromHash() {
+  const path = window.location.hash.replace(/^#/, '').toLowerCase() || '/';
+  return ROUTE_TO_VIEW[path] || 'HISTORY';
+}
+
 export default function App() {
-  const location = useLocation();
-  const navigate = useNavigate();
+  const [activeView, setActiveViewState] = useState(getViewFromHash);
 
-  // Sincronizar ruta con activeView (por defecto HISTORY / Operaciones)
-  const currentPath = location.pathname.toLowerCase();
-  const activeView = ROUTE_TO_VIEW[currentPath] || 'HISTORY';
+  useEffect(() => {
+    const onHashChange = () => setActiveViewState(getViewFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
-  const setActiveView = useCallback(
-    (view) => {
-      const targetRoute = VIEW_TO_ROUTE[view] || '/operaciones';
-      navigate(targetRoute);
-    },
-    [navigate]
-  );
+  const setActiveView = useCallback((view) => {
+    const targetRoute = VIEW_TO_ROUTE[view] || '/operaciones';
+    const nextView = ROUTE_TO_VIEW[targetRoute] || 'HISTORY';
+    setActiveViewState(nextView);
+    if (window.location.hash !== `#${targetRoute}`) {
+      window.location.hash = targetRoute;
+    }
+  }, []);
 
   const [settingsSection, setSettingsSection] = useState('CONNECTIONS');
   const [visitedViews, setVisitedViews] = useState(() => new Set(['HISTORY', activeView]));

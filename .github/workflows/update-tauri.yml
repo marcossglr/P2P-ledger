@@ -34,7 +34,7 @@ jobs:
 
       - name: Actualizar paquetes NPM de Tauri
         run: |
-          npm update @tauri-apps/api @tauri-apps/cli @tauri-apps/plugin-http @tauri-apps/plugin-process @tauri-apps/plugin-updater
+          npm update @tauri-apps/api @tauri-apps/cli @tauri-apps/plugin-process @tauri-apps/plugin-updater
 
       - name: Actualizar crates Rust de Tauri
         run: |
