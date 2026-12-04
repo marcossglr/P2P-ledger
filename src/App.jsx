@@ -88,12 +88,12 @@ export default function App() {
   const [visitedViews, setVisitedViews] = useState(() => new Set(['HISTORY', activeView]));
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
   const [isWorkspacesModalOpen, setIsWorkspacesModalOpen] = useState(false);
-  const [selectedAsset, setSelectedAsset] = useState(() => {
-    return localStorage.getItem('ws_active_user_selected_asset') || localStorage.getItem('user_selected_asset') || 'USDT';
-  });
-  const [fiatCurrency, setFiatCurrency] = useState(() => {
-    return localStorage.getItem('ws_active_user_selected_fiat') || localStorage.getItem('user_selected_fiat') || 'VES';
-  });
+  const [selectedAsset, setSelectedAsset] = useState(
+    () => localStorage.getItem('ws_active_user_selected_asset') || 'USDT'
+  );
+  const [fiatCurrency, setFiatCurrency] = useState(
+    () => localStorage.getItem('ws_active_user_selected_fiat') || 'VES'
+  );
   const [availableAssets, setAvailableAssets] = useState(['USDT']);
   const [, setAvailableFiats] = useState(['VES']);
 

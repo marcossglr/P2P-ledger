@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 
 # ==============================================================================
-# Script de sincronización y release de versiones para P2P Ledger
+# Script unificado de sincronización y release de versiones para P2P Ledger
+# Actualiza atómicamente:
+#   - package.json / package-lock.json
+#   - src-tauri/tauri.conf.json
+#   - src-tauri/Cargo.toml / src-tauri/Cargo.lock
+#
 # Uso:
 #   ./scripts/bump_version.sh 0.1.0-alpha.1
 #   ./scripts/bump_version.sh 0.1.0-alpha.1 --push
@@ -13,27 +18,22 @@ GREEN='\033[0;32m'
 BLUE='\033[0;34m'
 YELLOW='\033[1;33m'
 RED='\033[0;31m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
 NEW_VERSION="${1:-}"
 FLAG_PUSH="${2:-}"
 
 if [ -z "$NEW_VERSION" ]; then
     echo -e "${RED}Error: Debes especificar el número de versión.${NC}"
-    echo "Uso:"
-    echo "  ./scripts/bump_version.sh <version> [--push]"
-    echo "Ejemplo:"
-    echo "  ./scripts/bump_version.sh 0.1.0-alpha.1"
+    echo "Uso: ./scripts/bump_version.sh <version> [--push]"
+    echo "Ejemplo: ./scripts/bump_version.sh 0.1.0-alpha.1"
     exit 1
 fi
 
-# Limpiar posible prefijo 'v' si el usuario lo incluye
 NEW_VERSION="${NEW_VERSION#v}"
 TAG_NAME="v${NEW_VERSION}"
 
-# Validar formato SemVer (ej. 0.1.0, 0.1.0-alpha.1, 0.2.0-beta.2)
 if ! [[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9]+(\.[a-zA-Z0-9]+)*)?$ ]]; then
     echo -e "${RED}Error: El formato de versión '$NEW_VERSION' no es SemVer válido (ej. 0.1.0-alpha.1 o 0.2.0).${NC}"
     exit 1
@@ -41,14 +41,12 @@ fi
 
 cd "$PROJECT_ROOT"
 
-# Verificar que el árbol de trabajo esté limpio para evitar mezclar cambios sin commitear
 if [ -n "$(git status --porcelain)" ]; then
     echo -e "${RED}Error: Tienes cambios sin commitear en el repositorio.${NC}"
     echo "Haz commit o stash de tus cambios antes de crear un release."
     exit 1
 fi
 
-# Verificar que el tag no exista ya
 if git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
     echo -e "${RED}Error: El tag '${TAG_NAME}' ya existe localmente.${NC}"
     exit 1
@@ -60,9 +58,52 @@ if [ "$CURRENT_BRANCH" != "main" ]; then
 fi
 
 echo -e "${BLUE}==> Sincronizando versión a ${GREEN}${NEW_VERSION}${NC}..."
-python3 "$PROJECT_ROOT/scripts/bump_version.py" "$NEW_VERSION"
+python3 - "$PROJECT_ROOT" "$NEW_VERSION" <<'PY'
+import json
+import re
+import sys
+from pathlib import Path
 
-# Sincronizar src-tauri/Cargo.lock si cargo está disponible
+root = Path(sys.argv[1])
+version = sys.argv[2]
+
+def update_json(rel_path, updater):
+    path = root / rel_path
+    if path.exists():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        updater(data)
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        print(f"  ✓ {rel_path}")
+
+update_json("package.json", lambda d: d.__setitem__("version", version))
+update_json("package-lock.json", lambda d: (
+    d.__setitem__("version", version) if "version" in d else None,
+    d["packages"][""].__setitem__("version", version)
+    if isinstance(d.get("packages"), dict) and "" in d["packages"]
+    else None,
+))
+update_json("src-tauri/tauri.conf.json", lambda d: (
+    d.__setitem__("version", version)
+    if "version" in d
+    else d["package"].__setitem__("version", version)
+    if isinstance(d.get("package"), dict)
+    else None
+))
+
+cargo_toml = root / "src-tauri" / "Cargo.toml"
+if cargo_toml.exists():
+    content = cargo_toml.read_text(encoding="utf-8")
+    updated = re.sub(
+        r'^version\s*=\s*["\'][^"\']+["\']',
+        f'version = "{version}"',
+        content,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    cargo_toml.write_text(updated, encoding="utf-8")
+    print("  ✓ src-tauri/Cargo.toml")
+PY
+
 if command -v cargo >/dev/null 2>&1 && [ -f "$PROJECT_ROOT/src-tauri/Cargo.lock" ]; then
     echo -e "${BLUE}==> Actualizando src-tauri/Cargo.lock...${NC}"
     (cd "$PROJECT_ROOT/src-tauri" && cargo update -p p2p-ledger --offline >/dev/null 2>&1 || true)
@@ -71,11 +112,7 @@ fi
 echo ""
 echo -e "${BLUE}==> Creando commit y tag git ${TAG_NAME}...${NC}"
 
-FILES_TO_ADD=(
-    "package.json"
-    "src-tauri/tauri.conf.json"
-    "src-tauri/Cargo.toml"
-)
+FILES_TO_ADD=("package.json" "src-tauri/tauri.conf.json" "src-tauri/Cargo.toml")
 [ -f "$PROJECT_ROOT/package-lock.json" ] && FILES_TO_ADD+=("package-lock.json")
 [ -f "$PROJECT_ROOT/src-tauri/Cargo.lock" ] && FILES_TO_ADD+=("src-tauri/Cargo.lock")
 
