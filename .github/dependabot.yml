@@ -29,10 +29,9 @@ updates:
           - "tailwindcss"
           - "postcss"
           - "autoprefixer"
-      tauri-frontend:
-        patterns:
-          - "@tauri-apps/*"
     ignore:
+      # Tauri frontend + backend se actualizan sincronizados por .github/workflows/update-tauri.yml
+      - dependency-name: "@tauri-apps/*"
       # Prevenir saltos de versión mayor (breaking changes) desatendidos
       - dependency-name: "react"
         update-types: ["version-update:semver-major"]
@@ -60,11 +59,10 @@ updates:
     labels:
       - "dependencies"
       - "tauri"
-    groups:
-      tauri-backend:
-        patterns:
-          - "tauri"
-          - "tauri-*"
+    ignore:
+      # Tauri frontend + backend se actualizan sincronizados por .github/workflows/update-tauri.yml
+      - dependency-name: "tauri"
+      - dependency-name: "tauri-*"
 
   # GitHub Actions workflows
   - package-ecosystem: "github-actions"

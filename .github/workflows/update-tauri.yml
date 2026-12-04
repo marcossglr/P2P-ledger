@@ -1,0 +1,83 @@
+name: Sync Tauri Dependencies (NPM + Cargo)
+
+on:
+  schedule:
+    # Todos los lunes a las 09:00 UTC
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-tauri-deps
+  cancel-in-progress: false
+
+jobs:
+  sync-tauri:
+    name: Actualizar Tauri (NPM + Rust sincronizados)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v7
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Instalar Rust estable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Actualizar paquetes NPM de Tauri
+        run: |
+          npm update @tauri-apps/api @tauri-apps/cli @tauri-apps/plugin-http @tauri-apps/plugin-process @tauri-apps/plugin-updater
+
+      - name: Actualizar crates Rust de Tauri
+        run: |
+          cargo update --manifest-path src-tauri/Cargo.toml
+
+      - name: Verificar paridad de versiones Tauri (NPM ↔ Rust)
+        run: python3 scripts/check_tauri_sync.py
+
+      - name: Comprobar si existen cambios
+        id: changes
+        run: |
+          if git diff --quiet package.json package-lock.json src-tauri/Cargo.lock; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Tauri ya está actualizado y sincronizado."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Se detectaron actualizaciones sincronizadas de Tauri."
+          fi
+
+      - name: Crear o actualizar Pull Request
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH="chore/sync-tauri-deps"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH"
+          git add package.json package-lock.json src-tauri/Cargo.lock
+          git commit -m "chore(deps): sincronizar actualizaciones de Tauri (NPM + Rust)"
+          git push --force origin "$BRANCH"
+
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            echo "PR existente #${EXISTING_PR} actualizado."
+          else
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(deps): sincronizar actualizaciones de Tauri (NPM + Rust)" \
+              --body "Actualización semanal automática y sincronizada de los paquetes de Tauri en NPM (\`@tauri-apps/*\`) y Rust (\`src-tauri/Cargo.lock\`).
+
+          - Paridad de versiones verificada automáticamente por \`scripts/check_tauri_sync.py\`.
+          - Solo revisa que el CI esté en verde y haz clic en **Merge**."
+          fi
