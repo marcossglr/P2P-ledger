@@ -17,8 +17,8 @@ export { fmtFiat, fmtUsdt, fmtRate };
  */
 export function normalizeKpiMetrics(stats = {}, orders = []) {
   // 1. Precios y Tasas Ponderadas
-  const wacBuy = Number(stats.wac_buy_price || stats.wac_buy || 0);
-  const wapSell = Number(stats.wap_sell_price || stats.wap_sell || 0);
+  const wacBuy = Number(stats.wac_buy || 0);
+  const wapSell = Number(stats.wap_sell || 0);
   const refRate = wacBuy > 0 ? wacBuy : wapSell > 0 ? wapSell : 0;
   const spreadAbs = Number(stats.spread_abs || 0);
   const spreadPct = Number(stats.spread_pct || 0);
@@ -36,9 +36,9 @@ export function normalizeKpiMetrics(stats = {}, orders = []) {
     stats.bank_fees_usdt != null
       ? Number(stats.bank_fees_usdt)
       : refRate > 0
-      ? Number(stats.estimated_bank_fees_fiat || stats.total_bank_fees_fiat || 0) / refRate
+      ? Number(stats.total_bank_fees_fiat || 0) / refRate
       : 0;
-  const bankFeesFiat = Number(stats.total_bank_fees_fiat || stats.estimated_bank_fees_fiat || 0);
+  const bankFeesFiat = Number(stats.total_bank_fees_fiat || 0);
 
   const binanceCommissionsCrypto = Number(stats.total_commission_usdt || 0);
   const binanceCommissionsFiat = Number(
@@ -57,11 +57,11 @@ export function normalizeKpiMetrics(stats = {}, orders = []) {
   const netProfitFiat = Number(stats.net_profit_fiat || 0);
 
   // 3. Volúmenes y Ciclado Comercial
-  const matchedCrypto = Number(stats.matched_volume_crypto || stats.matched_usdt_volume || 0);
+  const matchedCrypto = Number(stats.matched_volume_crypto || 0);
   const netMarginPct = matchedCrypto > 0 ? (netProfitCrypto / matchedCrypto) * 100 : 0;
 
-  const buyCryptoTotal = Number(stats.buy_usdt_total || stats.buy_crypto || 0);
-  const sellCryptoTotal = Number(stats.sell_usdt_total || stats.sell_crypto || 0);
+  const buyCryptoTotal = Number(stats.buy_crypto || 0);
+  const sellCryptoTotal = Number(stats.sell_crypto || 0);
   const totalCryptoVolume = Number(
     stats.total_usdt_volume != null
       ? stats.total_usdt_volume
@@ -73,8 +73,8 @@ export function normalizeKpiMetrics(stats = {}, orders = []) {
       ? Number(stats.net_inventory_usdt)
       : buyCryptoTotal - sellCryptoTotal;
 
-  const buyFiatTotal = Number(stats.buy_fiat_total || stats.buy_fiat || 0);
-  const sellFiatTotal = Number(stats.sell_fiat_total || stats.sell_fiat || 0);
+  const buyFiatTotal = Number(stats.buy_fiat || 0);
+  const sellFiatTotal = Number(stats.sell_fiat || 0);
   const totalFiatVolume = Number(
     stats.total_fiat_volume != null
       ? stats.total_fiat_volume
@@ -180,12 +180,12 @@ export function computeOperationsMetrics({
   ordersCount = 0,
 }) {
   const refRate =
-    Number(stats.wac_buy_price) > 0
-      ? Number(stats.wac_buy_price)
+    Number(stats.wac_buy) > 0
+      ? Number(stats.wac_buy)
       : Number(bankInventory?.consolidated?.ref_wac_rate || 0) > 0
       ? Number(bankInventory.consolidated.ref_wac_rate)
-      : Number(stats.wap_sell_price) > 0
-      ? Number(stats.wap_sell_price)
+      : Number(stats.wap_sell) > 0
+      ? Number(stats.wap_sell)
       : Number(bankInventory?.consolidated?.reference_rate || 1);
 
   // Ganancia bruta contable en USDT (si Rust ya la envió calculada bajo Escuela A, respetarla)
@@ -201,7 +201,7 @@ export function computeOperationsMetrics({
     stats.bank_fees_usdt != null
       ? Number(stats.bank_fees_usdt)
       : refRate > 0
-      ? (stats.estimated_bank_fees_fiat || 0) / refRate
+      ? (stats.total_bank_fees_fiat || 0) / refRate
       : 0;
 
   // Ganancia neta contable en USDT
@@ -214,10 +214,10 @@ export function computeOperationsMetrics({
   const totalCommissionsAllUsdt =
     (stats.total_commission_usdt || 0) + bankFeesUsdt;
   const totalCommissionsAllFiat =
-    (stats.commission_fiat_cost || 0) + (stats.estimated_bank_fees_fiat || 0);
+    (stats.commission_fiat_cost || 0) + (stats.total_bank_fees_fiat || 0);
 
   // Margen neto % sobre el volumen USDT realmente arbitrado
-  const matchedUsdt = Number(stats.matched_volume_crypto || stats.matched_usdt_volume || 0);
+  const matchedUsdt = Number(stats.matched_volume_crypto || 0);
   const netMarginPct =
     matchedUsdt > 0 ? (netProfitUsdt / matchedUsdt) * 100 : 0;
 
@@ -357,8 +357,8 @@ export function buildDailySummaryText({
     `📊 Resumen de Jornada P2P (${serverToday})`,
     `• Ganancia Neta: ${netProfitSign}${fmtUsdt(stats.net_profit_usdt)} USDT (${fmtFiat(stats.net_profit_fiat)} ${fiat})${marginText}`,
     `• Volumen Operado: ${fmtUsdt(stats.total_usdt_volume)} USDT (${metrics.completedCount} órdenes)`,
-    `  ↳ Compras: ${fmtUsdt(stats.buy_usdt_total)} USDT · Ventas: ${fmtUsdt(stats.sell_usdt_total)} USDT`,
-    `• WAC Compra: ${fmtRate(stats.wac_buy_price)} | WAP Venta: ${fmtRate(stats.wap_sell_price)} | Spread: ${spreadSign}${Number(stats.spread_pct || 0).toFixed(2)}%`,
+    `  ↳ Compras: ${fmtUsdt(stats.buy_crypto)} USDT · Ventas: ${fmtUsdt(stats.sell_crypto)} USDT`,
+    `• WAC Compra: ${fmtRate(stats.wac_buy)} | WAP Venta: ${fmtRate(stats.wap_sell)} | Spread: ${spreadSign}${Number(stats.spread_pct || 0).toFixed(2)}%`,
     `• Posición Consolidada: ${fmtUsdt(metrics.totalCapitalConsolidatedUsdt)} USDT (incluye ${fmtFiat(metrics.totalBankBs)} ${fiat})`,
   ];
 

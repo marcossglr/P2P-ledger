@@ -31,13 +31,13 @@ describe('operationsMetrics utilities', () => {
   describe('computeOperationsMetrics', () => {
     it('computes metrics properly with full operational stats', () => {
       const stats = {
-        wac_buy_price: 50.0,
-        wap_sell_price: 52.0,
+        wac_buy: 50.0,
+        wap_sell: 52.0,
         gross_profit_fiat: 1000.0,
-        estimated_bank_fees_fiat: 50.0,
+        total_bank_fees_fiat: 50.0,
         total_commission_usdt: 2.0,
         commission_fiat_cost: 100.0,
-        matched_usdt_volume: 500.0,
+        matched_volume_crypto: 500.0,
         net_profit_usdt: 18.0,
         completed_orders: 10,
         total_usdt_volume: 1000.0,
@@ -97,14 +97,14 @@ describe('operationsMetrics utilities', () => {
       expect(metrics.totalCapitalConsolidatedUsdt).toBe(0);
     });
 
-    it('falls back to ref_wac_rate or wap_sell_price if wac_buy_price is zero', () => {
+    it('falls back to ref_wac_rate or wap_sell if wac_buy is zero', () => {
       const metricsWap = computeOperationsMetrics({
-        stats: { wac_buy_price: 0, wap_sell_price: 60 },
+        stats: { wac_buy: 0, wap_sell: 60 },
       });
       expect(metricsWap.refRate).toBe(60);
 
       const metricsBankRef = computeOperationsMetrics({
-        stats: { wac_buy_price: 0, wap_sell_price: 0 },
+        stats: { wac_buy: 0, wap_sell: 0 },
         bankInventory: { consolidated: { ref_wac_rate: 55 } },
       });
       expect(metricsBankRef.refRate).toBe(55);
@@ -117,10 +117,10 @@ describe('operationsMetrics utilities', () => {
         net_profit_usdt: 25.5,
         net_profit_fiat: 1275.0,
         total_usdt_volume: 2000.0,
-        buy_usdt_total: 1000.0,
-        sell_usdt_total: 1000.0,
-        wac_buy_price: 50.0,
-        wap_sell_price: 51.275,
+        buy_crypto: 1000.0,
+        sell_crypto: 1000.0,
+        wac_buy: 50.0,
+        wap_sell: 51.275,
         spread_pct: 2.55,
       };
 

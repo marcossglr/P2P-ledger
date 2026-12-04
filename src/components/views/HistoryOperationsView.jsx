@@ -393,8 +393,8 @@ export default function HistoryOperationsView({
         onSelectOrder={(ord) => setSelectedOrder(ord)}
         onFilterCounterparty={(cp) => setTableSearch(cp)}
         bankFeePct={bankFeePct}
-        wacBuyPrice={stats.wac_buy_price}
-        wapSellPrice={stats.wap_sell_price}
+        wacBuyPrice={stats.wac_buy}
+        wapSellPrice={stats.wap_sell}
       />
     </div>
   );
