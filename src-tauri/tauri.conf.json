@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-cli/schema.json",
   "productName": "P2P Ledger",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.1",
   "identifier": "io.github.marcossglr.p2pledger",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "P2P Ledger — Terminal de Conciliación P2P",
+        "title": "P2P Ledger \u2014 Terminal de Conciliaci\u00f3n P2P",
         "label": "main",
         "create": false,
         "width": 1280,
@@ -32,11 +32,11 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "publisher": "marcossglr",
-    "copyright": "Copyright © 2026 marcossglr. Licenciado bajo GPL-3.0.",
+    "copyright": "Copyright \u00a9 2026 marcossglr. Licenciado bajo GPL-3.0.",
     "category": "Finance",
     "homepage": "https://github.com/marcossglr/P2P-ledger",
     "license": "GPL-3.0-only",
-    "shortDescription": "Terminal de conciliación para Binance P2P y bancos",
+    "shortDescription": "Terminal de conciliaci\u00f3n para Binance P2P y bancos",
     "longDescription": "P2P Ledger es un terminal financiero de escritorio para conciliar operaciones de Binance P2P con movimientos bancarios, controlar inventario por banco, calcular costo promedio ponderado y analizar el mercado P2P en tiempo real.",
     "targets": [
       "rpm",

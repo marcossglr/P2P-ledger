@@ -1,8 +1,8 @@
 {
   "name": "p2p-ledger",
   "private": true,
-  "version": "0.1.0",
-  "description": "Terminal financiero de escritorio para conciliación Binance P2P y bancos (Tauri v2 + Rust + React)",
+  "version": "0.1.0-alpha.1",
+  "description": "Terminal financiero de escritorio para conciliaci\u00f3n Binance P2P y bancos (Tauri v2 + Rust + React)",
   "license": "GPL-3.0-only",
   "repository": {
     "type": "git",
