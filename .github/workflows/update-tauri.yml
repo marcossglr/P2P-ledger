@@ -2,8 +2,8 @@ name: Sync Tauri Dependencies (NPM + Cargo)
 
 on:
   schedule:
-    # Todos los lunes a las 09:00 UTC
-    - cron: '0 9 * * 1'
+    # El día 1 de cada mes a las 09:00 UTC
+    - cron: '0 9 1 * *'
   workflow_dispatch:
 
 permissions:
@@ -76,7 +76,7 @@ jobs:
               --base main \
               --head "$BRANCH" \
               --title "chore(deps): sincronizar actualizaciones de Tauri (NPM + Rust)" \
-              --body "Actualización semanal automática y sincronizada de los paquetes de Tauri en NPM (\`@tauri-apps/*\`) y Rust (\`src-tauri/Cargo.lock\`).
+              --body "Actualización mensual automática y sincronizada de los paquetes de Tauri en NPM (\`@tauri-apps/*\`) y Rust (\`src-tauri/Cargo.lock\`).
 
           - Paridad de versiones verificada automáticamente por \`scripts/check_tauri_sync.py\`.
           - Solo revisa que el CI esté en verde y haz clic en **Merge**."

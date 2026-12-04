@@ -1,34 +1,21 @@
 version: 2
 updates:
-  # Node.js dependencies
+  # Node.js dependencies (revisión mensual agrupada para bajo ruido)
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 10
+      interval: "monthly"
+    open-pull-requests-limit: 3
     labels:
       - "dependencies"
       - "frontend"
     groups:
-      react:
+      frontend-minor-and-patch:
         patterns:
-          - "react*"
-          - "@types/react*"
-      vite-ecosystem:
-        patterns:
-          - "vite"
-          - "@vitejs/*"
-          - "vitest*"
-          - "@vitest/*"
-      testing:
-        patterns:
-          - "@testing-library/*"
-          - "jsdom"
-      styling:
-        patterns:
-          - "tailwindcss"
-          - "postcss"
-          - "autoprefixer"
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       # Tauri frontend + backend se actualizan sincronizados por .github/workflows/update-tauri.yml
       - dependency-name: "@tauri-apps/*"
@@ -50,26 +37,37 @@ updates:
       - dependency-name: "jsdom"
         update-types: ["version-update:semver-major"]
 
-  # Tauri / Rust dependencies
+  # Tauri / Rust dependencies (revisión mensual agrupada)
   - package-ecosystem: "cargo"
     directory: "/src-tauri"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 10
+      interval: "monthly"
+    open-pull-requests-limit: 3
     labels:
       - "dependencies"
       - "tauri"
+    groups:
+      rust-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       # Tauri frontend + backend se actualizan sincronizados por .github/workflows/update-tauri.yml
       - dependency-name: "tauri"
       - dependency-name: "tauri-*"
 
-  # GitHub Actions workflows
+  # GitHub Actions workflows (revisión mensual agrupada)
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
+      interval: "monthly"
+    open-pull-requests-limit: 2
     labels:
       - "dependencies"
       - "ci"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
