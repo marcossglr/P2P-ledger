@@ -100,6 +100,7 @@ pub fn init_database(db_path: &PathBuf) -> Result<Connection> {
         CREATE INDEX IF NOT EXISTS idx_orders_fiat_status_ts ON binance_orders(fiat_currency, order_status, create_timestamp);
         CREATE INDEX IF NOT EXISTS idx_orders_fiat_bank_date ON binance_orders(fiat_currency, bank_account_id, order_date);
         CREATE INDEX IF NOT EXISTS idx_orders_fiat_asset_date ON binance_orders(fiat_currency, asset, order_date);
+        CREATE INDEX IF NOT EXISTS idx_orders_adv_no ON binance_orders(adv_no, create_timestamp DESC);
 
         CREATE TABLE IF NOT EXISTS binance_configs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -117,7 +118,41 @@ pub fn init_database(db_path: &PathBuf) -> Result<Connection> {
             payment_methods TEXT DEFAULT '[]',
             rows INTEGER DEFAULT 10,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );"
+        );
+
+        CREATE TABLE IF NOT EXISTS binance_ads (
+            adv_no TEXT PRIMARY KEY,
+            adv_type TEXT NOT NULL,
+            adv_type_raw TEXT NOT NULL,
+            asset TEXT NOT NULL DEFAULT 'USDT',
+            fiat_unit TEXT NOT NULL DEFAULT 'VES',
+            price REAL DEFAULT 0.0,
+            price_type INTEGER DEFAULT 1,
+            price_floating_ratio REAL DEFAULT 100.0,
+            surplus_amount REAL DEFAULT 0.0,
+            init_amount REAL DEFAULT 0.0,
+            tradable_quantity REAL DEFAULT 0.0,
+            min_fiat REAL DEFAULT 0.0,
+            max_fiat REAL DEFAULT 0.0,
+            dynamic_max_fiat REAL DEFAULT 0.0,
+            status_code TEXT DEFAULT '1',
+            status_label TEXT DEFAULT 'ACTIVO',
+            is_active INTEGER DEFAULT 1,
+            pay_time_limit INTEGER DEFAULT 15,
+            classify TEXT DEFAULT 'mass',
+            trade_methods_json TEXT DEFAULT '[]',
+            remarks TEXT DEFAULT '',
+            auto_reply_msg TEXT DEFAULT '',
+            buyer_kyc_limit INTEGER DEFAULT 0,
+            buyer_reg_days_limit INTEGER DEFAULT 0,
+            buyer_btc_position_limit REAL DEFAULT 0.0,
+            create_time INTEGER DEFAULT 0,
+            adv_update_time INTEGER DEFAULT 0,
+            synced_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_binance_ads_status_pair ON binance_ads(status_code, asset, fiat_unit);
+        CREATE INDEX IF NOT EXISTS idx_orders_adv_no ON binance_orders(adv_no);"
     )?;
 
     // Migraciones automáticas no destructivas

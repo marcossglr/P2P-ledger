@@ -2,12 +2,14 @@ use log::info;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use crate::db::DbState;
+use crate::services::poller::PollerState;
 use crate::services::binance::{
     get_saved_config, save_config, clear_config,
     get_raw_credentials, fetch_public_market_snapshot,
     fetch_binance_payment_methods, fetch_binance_crypto_assets,
     BinanceConfigResponse, FundingWalletResponse, SyncResult, SyncProgressEvent,
     PublicMarketSnapshot, BinancePaymentMethod, BinanceCryptoAsset, P2PUserAd,
+    P2PAdDetailResponse,
 };
 
 #[derive(Debug, Deserialize)]
@@ -22,6 +24,7 @@ pub struct SyncOrdersPayload {
     pub api_secret: Option<String>,
     pub force_full_180d: Option<bool>,
     pub force_full_90d: Option<bool>,
+    pub fast_mode: Option<bool>,
     pub days: Option<i64>,
 }
 
@@ -49,6 +52,48 @@ pub struct PublicMarketStatsQuery {
     pub only_merchants: Option<bool>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct PollerConfigPayload {
+    pub interval_seconds: Option<u64>,
+    pub ads_tab_active: Option<bool>,
+    pub window_visible: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PollerWakePayload {
+    pub force_reconcile: Option<bool>,
+    pub respect_cooldown: Option<bool>,
+}
+
+#[tauri::command]
+pub fn set_poller_config(
+    payload: PollerConfigPayload,
+    poller: State<'_, PollerState>,
+) -> Result<(), String> {
+    poller.update_config(
+        payload.interval_seconds,
+        payload.ads_tab_active,
+        payload.window_visible,
+    );
+    Ok(())
+}
+
+#[tauri::command]
+pub fn trigger_poller_wake(
+    payload: Option<PollerWakePayload>,
+    poller: State<'_, PollerState>,
+) -> Result<(), String> {
+    let p = payload.unwrap_or(PollerWakePayload {
+        force_reconcile: Some(false),
+        respect_cooldown: Some(true),
+    });
+    poller.request_wake(
+        p.force_reconcile.unwrap_or(false),
+        p.respect_cooldown.unwrap_or(true),
+    );
+    Ok(())
+}
+
 #[tauri::command]
 pub fn get_binance_config(state: State<'_, DbState>) -> Result<BinanceConfigResponse, String> {
     let conn = state.conn.lock().map_err(|e| e.to_string())?;
@@ -59,6 +104,7 @@ pub fn get_binance_config(state: State<'_, DbState>) -> Result<BinanceConfigResp
 pub async fn save_binance_config(
     payload: CredentialsPayload,
     state: State<'_, DbState>,
+    poller: State<'_, PollerState>,
 ) -> Result<BinanceConfigResponse, String> {
     let k = payload.api_key.trim().to_string();
     let s = payload.api_secret.trim().to_string();
@@ -74,9 +120,13 @@ pub async fn save_binance_config(
     .await
     .map_err(|e| format!("Error validando credenciales de comerciante: {}", e))??;
 
-    let conn = state.conn.lock().map_err(|e| e.to_string())?;
-    save_config(&conn, &k, &s).map_err(|e| e.to_string())?;
-    get_saved_config(&conn).map_err(|e| e.to_string())
+    let res = {
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        save_config(&conn, &k, &s).map_err(|e| e.to_string())?;
+        get_saved_config(&conn).map_err(|e| e.to_string())?
+    };
+    poller.request_wake(true, false);
+    Ok(res)
 }
 
 #[tauri::command]
@@ -125,30 +175,46 @@ pub fn set_funding_wallet_manual(payload: ManualFundingPayload) -> Result<Fundin
     })
 }
 
+struct OrderSyncGuard<'a>(&'a PollerState);
+
+impl<'a> Drop for OrderSyncGuard<'a> {
+    fn drop(&mut self) {
+        self.0.release_order_sync();
+    }
+}
+
 #[tauri::command]
 pub async fn sync_binance_orders(
     app: AppHandle,
     payload: Option<SyncOrdersPayload>,
     state: State<'_, DbState>,
+    poller: State<'_, PollerState>,
 ) -> Result<SyncResult, String> {
+    if !poller.try_acquire_order_sync() {
+        return Err("Ya hay una sincronización de órdenes en curso".to_string());
+    }
+    let _sync_guard = OrderSyncGuard(&poller);
+
     info!("[Binance] Iniciando sincronización de órdenes P2P con Binance...");
     let payload = payload.unwrap_or(SyncOrdersPayload {
         api_key: None,
         api_secret: None,
         force_full_180d: None,
         force_full_90d: None,
+        fast_mode: None,
         days: None,
     });
 
     let force_full = payload.force_full_180d.unwrap_or(false) || payload.force_full_90d.unwrap_or(false);
+    let fast_mode = payload.fast_mode.unwrap_or(false) && !force_full;
 
     let has_new_credentials = matches!(
         (&payload.api_key, &payload.api_secret),
         (Some(k), Some(s)) if !k.trim().is_empty() && !s.trim().is_empty()
     );
 
-    // 1. Obtener credenciales, rango y órdenes activas fuera de la ventana sin retener el Mutex durante HTTP
-    let (api_key, api_secret, start_ms, sync_mode, stale_active_orders) = {
+    // 1. Obtener credenciales, rango, órdenes activas rezagadas y caché de nicks sin retener el Mutex durante HTTP
+    let (api_key, api_secret, start_ms, sync_mode, stale_active_orders, known_unmasked_orders) = {
         let conn = state.conn.lock().map_err(|e| e.to_string())?;
 
         let (k, s) = if let (Some(k), Some(s)) = (&payload.api_key, &payload.api_secret) {
@@ -178,13 +244,19 @@ pub async fn sync_binance_orders(
 
         let (st_ms, mode) = if force_full || latest_ts.is_none() || latest_ts.unwrap_or(0) <= 0 {
             (full_range_ms, format!("FULL_{}D", days_back))
+        } else if fast_mode {
+            // Carril rápido: últimos 30 minutos (las órdenes activas más antiguas se refrescan vía stale_active_orders)
+            let fast_window_ms = 30 * 60 * 1000;
+            let fast_start = std::cmp::max(full_range_ms, now_ms - fast_window_ms);
+            (fast_start, "FAST".to_string())
         } else {
+            // Carril de reconciliación: últimas 12 horas
             let overlap_ms = 12 * 3600 * 1000;
             let inc_start = std::cmp::max(full_range_ms, latest_ts.unwrap() - overlap_ms);
             (inc_start, "INCREMENTAL".to_string())
         };
 
-        // Detectar órdenes no terminales antiguas (ej. IN_APPEAL) que quedaron antes de st_ms
+        // Detectar órdenes no terminales antiguas (ej. IN_APPEAL o TRADING > 30m) que quedaron antes de st_ms
         let stale_active: Vec<String> = conn
             .prepare(
                 "SELECT order_number FROM binance_orders
@@ -200,7 +272,24 @@ pub async fn sync_binance_orders(
             })
             .unwrap_or_default();
 
-        (k, s, st_ms, mode, stale_active)
+        // Órdenes en la ventana que ya tienen nick completo en SQLite (evita re-consultar Merchant API listOrders)
+        let known_unmasked: std::collections::HashSet<String> = conn
+            .prepare(
+                "SELECT order_number FROM binance_orders
+                 WHERE source = 'API'
+                   AND create_timestamp >= ?1
+                   AND counterparty IS NOT NULL
+                   AND TRIM(counterparty) != ''
+                   AND TRIM(counterparty) != '-'
+                   AND instr(counterparty, '*') = 0",
+            )
+            .and_then(|mut stmt| {
+                let rows = stmt.query_map([st_ms], |row| row.get::<_, String>(0))?;
+                Ok(rows.filter_map(|r| r.ok()).collect())
+            })
+            .unwrap_or_default();
+
+        (k, s, st_ms, mode, stale_active, known_unmasked)
     }; // <- AQUÍ SE LIBERA EL MUTEX DE SQLITE! La app sigue respondiendo sin congelarse.
 
     let _ = app.emit(
@@ -249,12 +338,16 @@ pub async fn sync_binance_orders(
     let api_key_clone = api_key.clone();
     let api_secret_clone = api_secret.clone();
 
+    let verify_access = !has_new_credentials && sync_mode != "INCREMENTAL" && sync_mode != "FAST";
+
     let orders_res = tauri::async_runtime::spawn_blocking(move || {
         let fetched = crate::services::binance::fetch_c2c_orders_range(
             &api_key_clone,
             &api_secret_clone,
             start_ms,
             end_ms,
+            verify_access,
+            &known_unmasked_orders,
             move |cur_w, tot_w, found, msg| {
                 let calculated_pct = 10 + (((cur_w as f64) / (tot_w as f64)) * 75.0) as u8;
                 let percent = calculated_pct.clamp(10, 85);
@@ -361,23 +454,94 @@ pub async fn sync_binance_orders(
 }
 
 #[tauri::command]
+pub fn get_stored_my_ads(state: State<'_, DbState>) -> Result<Vec<P2PUserAd>, String> {
+    let conn = state.conn.lock().map_err(|e| e.to_string())?;
+    crate::services::binance::load_stored_ads_with_stats(&conn)
+}
+
+#[tauri::command]
 pub async fn get_my_ads(state: State<'_, DbState>) -> Result<Vec<P2PUserAd>, String> {
-    info!("[Binance] Consultando anuncios P2P activos del usuario...");
+    info!("[Binance] Sincronizando anuncios P2P del usuario...");
     // 1. Obtener credenciales soltando el Mutex de SQLite de inmediato
     let creds = {
         let conn = state.conn.lock().map_err(|e| e.to_string())?;
         crate::services::binance::get_raw_credentials(&conn).map_err(|e| e.to_string())?
     };
 
+    let has_creds = creds
+        .as_ref()
+        .map(|(k, s)| !k.trim().is_empty() && !s.trim().is_empty())
+        .unwrap_or(false);
+
+    if !has_creds {
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        return crate::services::binance::load_stored_ads_with_stats(&conn);
+    }
+
     // 2. Realizar la llamada HTTP a Binance en un hilo secundario sin retener el Mutex ni bloquear el IPC
-    let ads = tauri::async_runtime::spawn_blocking(move || {
+    let fetched_ads = tauri::async_runtime::spawn_blocking(move || {
         crate::services::binance::fetch_user_p2p_ads_with_creds(creds)
     })
     .await
     .map_err(|e| format!("Error en tarea de consulta de anuncios: {}", e))??;
 
-    info!("[Binance] Anuncios P2P obtenidos: {} anuncios", ads.len());
-    Ok(ads)
+    // 3. Persistir anuncios en SQLite, marcar cerrados y devolverlos enriquecidos con métricas de órdenes
+    let enriched_ads = {
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        if !fetched_ads.is_empty() {
+            let _ = crate::services::binance::save_ads_batch(&conn, &fetched_ads);
+        }
+        let _ = crate::services::binance::reconcile_closed_ads(&conn, &fetched_ads);
+        crate::services::binance::load_stored_ads_with_stats(&conn)?
+    };
+
+    info!("[Binance] Anuncios P2P sincronizados: {} anuncios", enriched_ads.len());
+    Ok(enriched_ads)
+}
+
+#[tauri::command]
+pub async fn get_my_ad_detail(
+    adv_no: String,
+    state: State<'_, DbState>,
+) -> Result<P2PAdDetailResponse, String> {
+    let clean_adv_no = adv_no.trim().to_string();
+    if clean_adv_no.is_empty() {
+        return Err("adv_no es obligatorio".to_string());
+    }
+
+    let creds = {
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        crate::services::binance::get_raw_credentials(&conn).map_err(|e| e.to_string())?
+    };
+
+    let adv_for_thread = clean_adv_no.clone();
+    let api_detail_res = tauri::async_runtime::spawn_blocking(move || {
+        crate::services::binance::fetch_user_p2p_ad_detail_with_creds(creds, &adv_for_thread)
+    })
+    .await
+    .map_err(|e| format!("Error en tarea de detalle de anuncio: {}", e))?;
+
+    let mut detail_source = "CACHE".to_string();
+    let conn = state.conn.lock().map_err(|e| e.to_string())?;
+
+    if let Ok(Some(fetched_ad)) = api_detail_res {
+        let _ = crate::services::binance::save_ads_batch(&conn, &[fetched_ad]);
+        detail_source = "API".to_string();
+    }
+
+    let all_ads = crate::services::binance::load_stored_ads_with_stats(&conn)?;
+    let ad = all_ads
+        .into_iter()
+        .find(|a| a.adv_no == clean_adv_no)
+        .ok_or_else(|| format!("No se encontró el anuncio {}", clean_adv_no))?;
+
+    let recent_orders = crate::services::binance::load_orders_for_ad(&conn, &clean_adv_no, 50)?;
+
+    Ok(P2PAdDetailResponse {
+        ad,
+        recent_orders,
+        detail_source,
+    })
 }
 
 #[tauri::command]

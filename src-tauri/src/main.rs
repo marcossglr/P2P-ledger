@@ -35,11 +35,15 @@ use commands::binance::{
     set_funding_wallet_manual,
     sync_binance_orders,
     get_my_ads,
+    get_stored_my_ads,
+    get_my_ad_detail,
     get_public_market_config,
     save_public_market_config,
     get_public_market_stats,
     get_payment_methods,
     get_crypto_assets,
+    set_poller_config,
+    trigger_poller_wake,
 };
 use commands::backups::{
     get_backups_list,
@@ -130,11 +134,15 @@ fn main() {
             set_funding_wallet_manual,
             sync_binance_orders,
             get_my_ads,
+            get_stored_my_ads,
+            get_my_ad_detail,
             get_public_market_config,
             save_public_market_config,
             get_public_market_stats,
             get_payment_methods,
             get_crypto_assets,
+            set_poller_config,
+            trigger_poller_wake,
             // Backups & CSV
             get_backups_list,
             create_db_backup,
@@ -161,6 +169,7 @@ fn main() {
             app.manage(DbState {
                 conn: Mutex::new(conn),
             });
+            app.manage(services::poller::PollerState::default());
 
             // 3. Crear la ventana principal de la aplicación
             let window_config = app
@@ -172,6 +181,9 @@ fn main() {
                 .cloned()
                 .expect("falta la configuración de la ventana 'main' en tauri.conf.json");
             WebviewWindowBuilder::from_config(app.handle(), &window_config)?.build()?;
+
+            // 4. Iniciar motor de polling en segundo plano (Rust + Push Events)
+            services::poller::spawn_background_poller(app.handle().clone());
 
             Ok(())
         })

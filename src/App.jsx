@@ -14,6 +14,7 @@ import ActiveOrdersFloatingDock from './components/common/ActiveOrdersFloatingDo
 import { useAppLifecycle } from './hooks/useAppLifecycle';
 import { useActiveOrders } from './hooks/useActiveOrders';
 import { playCompletedTradeSound } from './utils/audioAlerts';
+import { binanceApi } from './services/api';
 
 // Carga diferida (code-splitting) de vistas secundarias y modales de configuración
 const loadHistoryOperations = () => import('./components/views/HistoryOperationsView');
@@ -128,6 +129,7 @@ export default function App() {
     localStorage.setItem('ws_active_user_selected_asset', savedAsset);
     setRefreshTrigger((prev) => prev + 1);
     await checkHealth();
+    binanceApi.triggerPollerWake({ force_reconcile: true, respect_cooldown: false }).catch(() => {});
     showToast('Espacio de trabajo cambiado exitosamente');
   }, [checkHealth, setRefreshTrigger, showToast]);
 

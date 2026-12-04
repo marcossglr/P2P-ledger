@@ -5,4 +5,5 @@ pub mod backups;
 pub mod csv_importer;
 pub mod order_status;
 pub mod workspaces;
+pub mod poller;
 

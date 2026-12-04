@@ -2,13 +2,33 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use hmac::{Hmac, Mac, KeyInit};
 use sha2::Sha256;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 type HmacSha256 = Hmac<Sha256>;
 
 const BINANCE_BASE_URL: &str = "https://api.binance.com";
 const P2P_PUBLIC_BASE_URL: &str = "https://p2p.binance.com";
+
+/// Cliente HTTP global reutilizable (Keep-Alive / TLS session reuse / HTTP2)
+/// para evitar DNS + TCP + TLS handshake en cada petición de sincronización.
+fn shared_http_client() -> Result<&'static reqwest::blocking::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::blocking::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .connect_timeout(Duration::from_secs(8))
+                .pool_idle_timeout(Duration::from_secs(90))
+                .pool_max_idle_per_host(8)
+                .tcp_keepalive(Duration::from_secs(30))
+                .build()
+                .map_err(|e| format!("Error inicializando cliente HTTP: {}", e))
+        })
+        .as_ref()
+        .map_err(|e| e.clone())
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BinanceConfigResponse {
@@ -69,6 +89,45 @@ pub struct SyncProgressEvent {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct AdTradeMethod {
+    pub pay_id: Option<String>,
+    pub identifier: String,
+    pub name: String,
+    pub pay_type: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+pub struct AdOrderStats {
+    pub total_orders: i64,
+    pub completed_orders: i64,
+    pub cancelled_orders: i64,
+    pub in_progress_orders: i64,
+    pub today_orders: i64,
+    pub total_crypto_volume: f64,
+    pub total_fiat_volume: f64,
+    pub total_commission_usdt: f64,
+    pub avg_unit_price: f64,
+    pub completion_rate: f64,
+    pub last_order_at: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct AdLinkedOrder {
+    pub order_number: String,
+    pub order_type: String,
+    pub asset: String,
+    pub fiat_currency: String,
+    pub fiat_amount: f64,
+    pub crypto_amount: f64,
+    pub unit_price: f64,
+    pub commission_usdt: f64,
+    pub pay_method: String,
+    pub counterparty: String,
+    pub order_date: String,
+    pub order_status: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct P2PUserAd {
     pub adv_no: String,
     pub adv_type: String,       // "COMPRA" o "VENTA"
@@ -76,15 +135,38 @@ pub struct P2PUserAd {
     pub asset: String,
     pub fiat_unit: String,
     pub price: f64,
+    pub price_type: i64,        // 1 = Fijo, 2 = Flotante
+    pub price_floating_ratio: f64,
     pub surplus_amount: f64,
     pub init_amount: f64,
+    pub tradable_quantity: f64,
+    pub fill_pct: f64,
     pub min_fiat: f64,
     pub max_fiat: f64,
-    pub status_code: String,    // "1" = Online, "2" = Offline, etc.
+    pub dynamic_max_fiat: f64,
+    pub status_code: String,    // "1" = Online, "2"/"3" = Pausado/Offline, "4" = Cerrado
     pub status_label: String,   // "ACTIVO", "PAUSADO", "CERRADO"
     pub is_active: bool,
+    pub pay_time_limit: i64,
+    pub classify: String,
     pub trade_methods: Vec<String>,
+    pub trade_method_details: Vec<AdTradeMethod>,
+    pub remarks: String,
+    pub auto_reply_msg: String,
+    pub buyer_kyc_limit: i64,
+    pub buyer_reg_days_limit: i64,
+    pub buyer_btc_position_limit: f64,
+    pub create_time: i64,
+    pub adv_update_time: i64,
     pub updated_at: String,
+    pub stats: AdOrderStats,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct P2PAdDetailResponse {
+    pub ad: P2PUserAd,
+    pub recent_orders: Vec<AdLinkedOrder>,
+    pub detail_source: String, // "API" | "CACHE"
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -250,10 +332,7 @@ pub fn fetch_funding_asset_balance_with_creds(
     let signature = sign_query(&query_str, &api_secret);
     let url = format!("{}/sapi/v1/asset/get-funding-asset?{}&signature={}", BINANCE_BASE_URL, query_str, signature);
 
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = shared_http_client()?;
 
     let body = serde_json::json!({
         "asset": asset,
@@ -308,8 +387,195 @@ pub fn fetch_funding_asset_balance_with_creds(
 }
 
 // ---------------------------------------------------------------------------
-// 1.1 Fetch User Active/Published P2P Ads
+// 1.1 Fetch User Active/Published P2P Ads (Merchant API + SQLite + Analytics)
 // ---------------------------------------------------------------------------
+
+pub fn normalize_ad_status(raw_code: &str) -> (String, String, bool) {
+    let code = raw_code.trim();
+    match code {
+        "1" => ("1".to_string(), "ACTIVO".to_string(), true),
+        "2" | "3" => (code.to_string(), "PAUSADO".to_string(), false),
+        _ => (
+            if code.is_empty() { "4".to_string() } else { code.to_string() },
+            "CERRADO".to_string(),
+            false,
+        ),
+    }
+}
+
+pub fn compute_fill_pct(init_amount: f64, surplus_amount: f64) -> f64 {
+    if init_amount <= 0.0 || !init_amount.is_finite() {
+        return 0.0;
+    }
+    let used = (init_amount - surplus_amount.max(0.0)).max(0.0);
+    let pct = (used / init_amount) * 100.0;
+    ((pct.clamp(0.0, 100.0)) * 10.0).round() / 10.0
+}
+
+pub fn parse_user_ad(ad: &serde_json::Value, synced_at: &str) -> Option<P2PUserAd> {
+    let adv_no = ad.get("advNo").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if adv_no.is_empty() {
+        return None;
+    }
+
+    let adv_type_raw = ad
+        .get("tradeType")
+        .or_else(|| ad.get("advType"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("SELL")
+        .trim()
+        .to_uppercase();
+
+    let adv_type = if adv_type_raw == "BUY" {
+        "COMPRA".to_string()
+    } else {
+        "VENTA".to_string()
+    };
+
+    let raw_status = ad
+        .get("advStatus")
+        .and_then(|v| v.as_str().map(|s| s.to_string()).or_else(|| v.as_i64().map(|n| n.to_string())))
+        .unwrap_or_else(|| "1".to_string());
+    let (status_code, status_label, is_active) = normalize_ad_status(&raw_status);
+
+    let mut methods = Vec::new();
+    let mut method_details = Vec::new();
+    if let Some(tms) = ad.get("tradeMethods").and_then(|v| v.as_array()) {
+        for tm in tms {
+            let ident = tm
+                .get("identifier")
+                .or_else(|| tm.get("payType"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let name = tm
+                .get("tradeMethodName")
+                .or_else(|| tm.get("tradeMethodShortName"))
+                .or_else(|| tm.get("identifier"))
+                .or_else(|| tm.get("payType"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let pay_id = tm
+                .get("payId")
+                .and_then(|v| v.as_str().map(|s| s.trim().to_string()).or_else(|| v.as_i64().map(|n| n.to_string())))
+                .filter(|s| !s.is_empty());
+            let pay_type = tm
+                .get("payType")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+
+            let display_name = if !name.is_empty() { name } else { ident.clone() };
+            let display_ident = if !ident.is_empty() { ident } else { display_name.clone() };
+
+            if !display_name.is_empty() {
+                if !methods.contains(&display_name) {
+                    methods.push(display_name.clone());
+                }
+                method_details.push(AdTradeMethod {
+                    pay_id,
+                    identifier: display_ident,
+                    name: display_name,
+                    pay_type,
+                });
+            }
+        }
+    }
+
+    let price = parse_safe_f64(ad.get("price"));
+    let price_type = {
+        let pt = parse_safe_i64(ad.get("priceType"));
+        if pt == 2 { 2 } else { 1 }
+    };
+    let price_floating_ratio = {
+        let ratio = parse_safe_f64(ad.get("priceFloatingRatio"));
+        if ratio > 0.0 { ratio } else { 100.0 }
+    };
+
+    let surplus = parse_safe_f64(ad.get("surplusAmount").or_else(|| ad.get("tradableQuantity")));
+    let tradable_qty = {
+        let tq = parse_safe_f64(ad.get("tradableQuantity"));
+        if tq > 0.0 { tq } else { surplus }
+    };
+    let init_amount = parse_safe_f64(ad.get("initAmount"));
+    let fill_pct = compute_fill_pct(init_amount, surplus);
+
+    let min_fiat = parse_safe_f64(ad.get("minSingleTransAmount"));
+    let max_single = parse_safe_f64(ad.get("maxSingleTransAmount"));
+    let dyn_max = parse_safe_f64(ad.get("dynamicMaxSingleTransAmount"));
+    let max_fiat = if dyn_max > 0.0 { dyn_max } else { max_single };
+
+    let asset = ad.get("asset").and_then(|v| v.as_str()).unwrap_or("USDT").trim().to_uppercase();
+    let fiat_unit = ad.get("fiatUnit").and_then(|v| v.as_str()).unwrap_or("VES").trim().to_uppercase();
+
+    let pay_time_limit = {
+        let ptl = parse_safe_i64(ad.get("payTimeLimit"));
+        if ptl > 0 { ptl } else { 15 }
+    };
+    let classify = ad
+        .get("classify")
+        .and_then(|v| v.as_str())
+        .unwrap_or("mass")
+        .trim()
+        .to_string();
+
+    let remarks = ad
+        .get("remarks")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let auto_reply_msg = ad
+        .get("autoReplyMsg")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
+    let buyer_kyc_limit = parse_safe_i64(ad.get("buyerKycLimit"));
+    let buyer_reg_days_limit = parse_safe_i64(ad.get("buyerRegDaysLimit"));
+    let buyer_btc_position_limit = parse_safe_f64(ad.get("buyerBtcPositionLimit"));
+    let create_time = parse_safe_i64(ad.get("createTime"));
+    let adv_update_time = parse_safe_i64(ad.get("advUpdateTime"));
+
+    Some(P2PUserAd {
+        adv_no,
+        adv_type,
+        adv_type_raw,
+        asset,
+        fiat_unit,
+        price,
+        price_type,
+        price_floating_ratio,
+        surplus_amount: surplus,
+        init_amount,
+        tradable_quantity: tradable_qty,
+        fill_pct,
+        min_fiat,
+        max_fiat,
+        dynamic_max_fiat: if dyn_max > 0.0 { dyn_max } else { max_single },
+        status_code,
+        status_label,
+        is_active,
+        pay_time_limit,
+        classify,
+        trade_methods: methods,
+        trade_method_details: method_details,
+        remarks,
+        auto_reply_msg,
+        buyer_kyc_limit,
+        buyer_reg_days_limit,
+        buyer_btc_position_limit,
+        create_time,
+        adv_update_time,
+        updated_at: synced_at.to_string(),
+        stats: AdOrderStats::default(),
+    })
+}
+
 pub fn fetch_user_p2p_ads_with_creds(creds: Option<(String, String)>) -> Result<Vec<P2PUserAd>, String> {
     let (api_key, api_secret) = match creds {
         Some(c) => c,
@@ -320,111 +586,485 @@ pub fn fetch_user_p2p_ads_with_creds(creds: Option<(String, String)>) -> Result<
         return Ok(Vec::new());
     }
 
-    let ts = current_timestamp_ms();
-    let query_str = format!("timestamp={}&recvWindow=10000", ts);
-    let signature = sign_query(&query_str, &api_secret);
-    let url = format!("{}/sapi/v1/c2c/ads/listWithPagination?{}&signature={}", BINANCE_BASE_URL, query_str, signature);
+    let client = shared_http_client()?;
 
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let body = serde_json::json!({
-        "page": 1,
-        "rows": 50
-    });
-
-    let resp = client
-        .post(&url)
-        .header("X-MBX-APIKEY", api_key)
-        .header("Content-Type", "application/json")
-        .header("User-Agent", "P2PLedgerDesktop/1.0")
-        .json(&body)
-        .send()
-        .map_err(|e| format!("Error de red al consultar anuncios P2P del usuario: {}", e))?;
-
-    if !resp.status().is_success() {
-        let err_text = resp.text().unwrap_or_default();
-        return Err(format!("Binance C2C Ads API Error: {}", err_text));
-    }
-
-    let root: serde_json::Value = resp.json().map_err(|e| format!("Error parseando JSON de anuncios: {}", e))?;
-    let raw_ads = root.get("data").and_then(|v| v.as_array());
-
-    let mut result = Vec::new();
     let now = chrono::Utc::now().to_rfc3339();
+    let mut ads_by_no: HashMap<String, P2PUserAd> = HashMap::new();
+    let rows_per_page: usize = 50;
+    let max_pages: usize = 5;
 
-    if let Some(ads) = raw_ads {
-        for ad in ads {
-            let adv_no = ad.get("advNo").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            if adv_no.is_empty() {
-                continue;
-            }
+    for page in 1..=max_pages {
+        let body = serde_json::json!({
+            "page": page,
+            "rows": rows_per_page
+        });
 
-            let adv_type_raw = ad.get("tradeType")
-                .or_else(|| ad.get("advType"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_uppercase();
+        let root = post_merchant_c2c(
+            client,
+            &api_key,
+            &api_secret,
+            "/sapi/v1/c2c/ads/listWithPagination",
+            &body,
+        )?;
 
-            let adv_type = if adv_type_raw == "BUY" { "COMPRA".to_string() } else { "VENTA".to_string() };
+        let total = root.get("total").and_then(|v| v.as_u64()).map(|n| n as usize);
+        let raw_ads = root.get("data").and_then(|v| v.as_array());
 
-            let status_code = ad.get("advStatus")
-                .and_then(|v| v.as_str().map(|s| s.to_string()).or_else(|| v.as_i64().map(|n| n.to_string())))
-                .unwrap_or_else(|| "1".to_string());
+        let Some(items) = raw_ads else {
+            break;
+        };
+        if items.is_empty() {
+            break;
+        }
 
-            let status_label = if status_code == "1" {
-                "ACTIVO".to_string()
-            } else if status_code == "2" {
-                "PAUSADO".to_string()
-            } else {
-                "CERRADO".to_string()
-            };
-
-            let is_active = status_code == "1";
-
-            let mut methods = Vec::new();
-            if let Some(tms) = ad.get("tradeMethods").and_then(|v| v.as_array()) {
-                for tm in tms {
-                    let m_name = tm.get("tradeMethodName")
-                        .or_else(|| tm.get("identifier"))
-                        .or_else(|| tm.get("payType"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .trim();
-                    if !m_name.is_empty() && !methods.contains(&m_name.to_string()) {
-                        methods.push(m_name.to_string());
-                    }
+        for ad in items {
+            if let Some(parsed) = parse_user_ad(ad, &now) {
+                if parsed.status_label != "CERRADO" {
+                    ads_by_no.insert(parsed.adv_no.clone(), parsed);
                 }
             }
-
-            let price = parse_safe_f64(ad.get("price"));
-            let surplus = parse_safe_f64(ad.get("surplusAmount").or_else(|| ad.get("tradableQuantity")));
-            let init_amount = parse_safe_f64(ad.get("initAmount"));
-            let min_fiat = parse_safe_f64(ad.get("minSingleTransAmount"));
-            let max_fiat = parse_safe_f64(ad.get("dynamicMaxSingleTransAmount").or_else(|| ad.get("maxSingleTransAmount")));
-            let asset = ad.get("asset").and_then(|v| v.as_str()).unwrap_or("USDT").to_string();
-            let fiat_unit = ad.get("fiatUnit").and_then(|v| v.as_str()).unwrap_or("VES").to_string();
-
-            result.push(P2PUserAd {
-                adv_no,
-                adv_type,
-                adv_type_raw,
-                asset,
-                fiat_unit,
-                price,
-                surplus_amount: surplus,
-                init_amount,
-                min_fiat,
-                max_fiat,
-                status_code,
-                status_label,
-                is_active,
-                trade_methods: methods,
-                updated_at: now.clone(),
-            });
         }
+
+        if let Some(t) = total {
+            if ads_by_no.len() >= t {
+                break;
+            }
+        }
+
+        if items.len() < rows_per_page {
+            break;
+        }
+
+        std::thread::sleep(std::time::Duration::from_millis(120));
+    }
+
+    let mut result: Vec<P2PUserAd> = ads_by_no.into_values().collect();
+    result.sort_by(|a, b| {
+        b.is_active
+            .cmp(&a.is_active)
+            .then_with(|| a.status_code.cmp(&b.status_code))
+            .then_with(|| b.adv_update_time.cmp(&a.adv_update_time))
+            .then_with(|| b.adv_no.cmp(&a.adv_no))
+    });
+
+    Ok(result)
+}
+
+pub fn fetch_user_p2p_ad_detail_with_creds(
+    creds: Option<(String, String)>,
+    adv_no: &str,
+) -> Result<Option<P2PUserAd>, String> {
+    let (api_key, api_secret) = match creds {
+        Some(c) => c,
+        None => return Ok(None),
+    };
+
+    if api_key.trim().is_empty() || api_secret.trim().is_empty() || adv_no.trim().is_empty() {
+        return Ok(None);
+    }
+
+    let client = shared_http_client()?;
+
+    let body = serde_json::json!({
+        "advNo": adv_no.trim()
+    });
+
+    let root = post_merchant_c2c(
+        client,
+        &api_key,
+        &api_secret,
+        "/sapi/v1/c2c/ads/getDetailByNo",
+        &body,
+    )?;
+
+    let now = chrono::Utc::now().to_rfc3339();
+    if let Some(data) = root.get("data") {
+        return Ok(parse_user_ad(data, &now));
+    }
+
+    Ok(None)
+}
+
+pub fn save_ads_batch(conn: &Connection, ads: &[P2PUserAd]) -> Result<usize, String> {
+    if ads.is_empty() {
+        return Ok(0);
+    }
+
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let mut saved = 0usize;
+
+    {
+        let mut stmt = tx
+            .prepare_cached(
+                "INSERT INTO binance_ads (
+                    adv_no, adv_type, adv_type_raw, asset, fiat_unit,
+                    price, price_type, price_floating_ratio,
+                    surplus_amount, init_amount, tradable_quantity,
+                    min_fiat, max_fiat, dynamic_max_fiat,
+                    status_code, status_label, is_active,
+                    pay_time_limit, classify, trade_methods_json,
+                    remarks, auto_reply_msg,
+                    buyer_kyc_limit, buyer_reg_days_limit, buyer_btc_position_limit,
+                    create_time, adv_update_time, synced_at
+                 ) VALUES (
+                    ?1, ?2, ?3, ?4, ?5,
+                    ?6, ?7, ?8,
+                    ?9, ?10, ?11,
+                    ?12, ?13, ?14,
+                    ?15, ?16, ?17,
+                    ?18, ?19, ?20,
+                    ?21, ?22,
+                    ?23, ?24, ?25,
+                    ?26, ?27, ?28
+                 )
+                 ON CONFLICT(adv_no) DO UPDATE SET
+                    adv_type = excluded.adv_type,
+                    adv_type_raw = excluded.adv_type_raw,
+                    asset = excluded.asset,
+                    fiat_unit = excluded.fiat_unit,
+                    price = excluded.price,
+                    price_type = excluded.price_type,
+                    price_floating_ratio = excluded.price_floating_ratio,
+                    surplus_amount = excluded.surplus_amount,
+                    init_amount = excluded.init_amount,
+                    tradable_quantity = excluded.tradable_quantity,
+                    min_fiat = excluded.min_fiat,
+                    max_fiat = excluded.max_fiat,
+                    dynamic_max_fiat = excluded.dynamic_max_fiat,
+                    status_code = excluded.status_code,
+                    status_label = excluded.status_label,
+                    is_active = excluded.is_active,
+                    pay_time_limit = excluded.pay_time_limit,
+                    classify = excluded.classify,
+                    trade_methods_json = CASE
+                        WHEN excluded.trade_methods_json != '[]' THEN excluded.trade_methods_json
+                        ELSE binance_ads.trade_methods_json
+                    END,
+                    remarks = CASE
+                        WHEN excluded.remarks != '' THEN excluded.remarks
+                        ELSE binance_ads.remarks
+                    END,
+                    auto_reply_msg = CASE
+                        WHEN excluded.auto_reply_msg != '' THEN excluded.auto_reply_msg
+                        ELSE binance_ads.auto_reply_msg
+                    END,
+                    buyer_kyc_limit = CASE
+                        WHEN excluded.buyer_kyc_limit > 0 THEN excluded.buyer_kyc_limit
+                        ELSE binance_ads.buyer_kyc_limit
+                    END,
+                    buyer_reg_days_limit = CASE
+                        WHEN excluded.buyer_reg_days_limit > 0 THEN excluded.buyer_reg_days_limit
+                        ELSE binance_ads.buyer_reg_days_limit
+                    END,
+                    buyer_btc_position_limit = CASE
+                        WHEN excluded.buyer_btc_position_limit > 0.0 THEN excluded.buyer_btc_position_limit
+                        ELSE binance_ads.buyer_btc_position_limit
+                    END,
+                    create_time = CASE
+                        WHEN excluded.create_time > 0 THEN excluded.create_time
+                        ELSE binance_ads.create_time
+                    END,
+                    adv_update_time = CASE
+                        WHEN excluded.adv_update_time > 0 THEN excluded.adv_update_time
+                        ELSE binance_ads.adv_update_time
+                    END,
+                    synced_at = excluded.synced_at",
+            )
+            .map_err(|e| e.to_string())?;
+
+        for ad in ads {
+            let tm_json = serde_json::to_string(&ad.trade_method_details)
+                .unwrap_or_else(|_| "[]".to_string());
+            if stmt
+                .execute(rusqlite::params![
+                    ad.adv_no,
+                    ad.adv_type,
+                    ad.adv_type_raw,
+                    ad.asset,
+                    ad.fiat_unit,
+                    ad.price,
+                    ad.price_type,
+                    ad.price_floating_ratio,
+                    ad.surplus_amount,
+                    ad.init_amount,
+                    ad.tradable_quantity,
+                    ad.min_fiat,
+                    ad.max_fiat,
+                    ad.dynamic_max_fiat,
+                    ad.status_code,
+                    ad.status_label,
+                    if ad.is_active { 1 } else { 0 },
+                    ad.pay_time_limit,
+                    ad.classify,
+                    tm_json,
+                    ad.remarks,
+                    ad.auto_reply_msg,
+                    ad.buyer_kyc_limit,
+                    ad.buyer_reg_days_limit,
+                    ad.buyer_btc_position_limit,
+                    ad.create_time,
+                    ad.adv_update_time,
+                    ad.updated_at,
+                ])
+                .is_ok()
+            {
+                saved += 1;
+            }
+        }
+    }
+
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(saved)
+}
+
+/// Marca como CERRADO cualquier anuncio previamente guardado como ACTIVO/PAUSADO
+/// que ya no aparezca en la lista vigente devuelta por Binance Merchant API.
+pub fn reconcile_closed_ads(conn: &Connection, live_ads: &[P2PUserAd]) -> Result<usize, String> {
+    let live_ids: std::collections::HashSet<&str> =
+        live_ads.iter().map(|a| a.adv_no.as_str()).collect();
+
+    let stored_open: Vec<String> = {
+        let mut stmt = conn
+            .prepare("SELECT adv_no FROM binance_ads WHERE status_label != 'CERRADO'")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        rows.filter_map(|r| r.ok()).collect()
+    };
+
+    let to_close: Vec<String> = stored_open
+        .into_iter()
+        .filter(|id| !live_ids.contains(id.as_str()))
+        .collect();
+
+    if to_close.is_empty() {
+        return Ok(0);
+    }
+
+    let now = chrono::Utc::now().to_rfc3339();
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let mut closed = 0usize;
+    {
+        let mut stmt = tx
+            .prepare_cached(
+                "UPDATE binance_ads
+                 SET status_code = '4', status_label = 'CERRADO', is_active = 0, synced_at = ?1
+                 WHERE adv_no = ?2",
+            )
+            .map_err(|e| e.to_string())?;
+
+        for adv_no in &to_close {
+            if let Ok(changed) = stmt.execute(rusqlite::params![now, adv_no]) {
+                if changed > 0 {
+                    closed += 1;
+                }
+            }
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(closed)
+}
+
+pub fn compute_ads_order_stats(conn: &Connection) -> Result<HashMap<String, AdOrderStats>, String> {
+    let local_now = chrono::Local::now();
+    let today_start_ms = local_now
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .and_then(|naive| naive.and_local_timezone(chrono::Local).single())
+        .map(|dt| dt.timestamp_millis())
+        .unwrap_or(0);
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT
+                adv_no,
+                COUNT(*) AS total_orders,
+                SUM(CASE WHEN COALESCE(order_status, 'COMPLETED') = 'COMPLETED' THEN 1 ELSE 0 END) AS completed_orders,
+                SUM(CASE WHEN COALESCE(order_status, 'COMPLETED') IN ('CANCELLED', 'CANCELLED_BY_SYSTEM') THEN 1 ELSE 0 END) AS cancelled_orders,
+                SUM(CASE WHEN COALESCE(order_status, 'COMPLETED') NOT IN ('COMPLETED', 'CANCELLED', 'CANCELLED_BY_SYSTEM') THEN 1 ELSE 0 END) AS in_progress_orders,
+                SUM(CASE WHEN create_timestamp >= ?1 THEN 1 ELSE 0 END) AS today_orders,
+                SUM(CASE WHEN COALESCE(order_status, 'COMPLETED') = 'COMPLETED' THEN COALESCE(crypto_amount, 0.0) ELSE 0.0 END) AS total_crypto_volume,
+                SUM(CASE WHEN COALESCE(order_status, 'COMPLETED') = 'COMPLETED' THEN COALESCE(fiat_amount, 0.0) ELSE 0.0 END) AS total_fiat_volume,
+                SUM(CASE WHEN COALESCE(order_status, 'COMPLETED') = 'COMPLETED' THEN COALESCE(commission_usdt, 0.0) ELSE 0.0 END) AS total_commission_usdt,
+                MAX(order_date) AS last_order_at
+             FROM binance_orders
+             WHERE adv_no IS NOT NULL AND TRIM(adv_no) != '' AND source != 'DEMO'
+             GROUP BY adv_no",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let mut map = HashMap::new();
+    let rows = stmt
+        .query_map([today_start_ms], |row| {
+            let adv_no: String = row.get(0)?;
+            let total_orders: i64 = row.get(1).unwrap_or(0);
+            let completed_orders: i64 = row.get(2).unwrap_or(0);
+            let cancelled_orders: i64 = row.get(3).unwrap_or(0);
+            let in_progress_orders: i64 = row.get(4).unwrap_or(0);
+            let today_orders: i64 = row.get(5).unwrap_or(0);
+            let total_crypto_volume: f64 = row.get(6).unwrap_or(0.0);
+            let total_fiat_volume: f64 = row.get(7).unwrap_or(0.0);
+            let total_commission_usdt: f64 = row.get(8).unwrap_or(0.0);
+            let last_order_at: Option<String> = row.get(9).unwrap_or(None);
+
+            let terminal_count = completed_orders + cancelled_orders;
+            let completion_rate = if terminal_count > 0 {
+                ((completed_orders as f64 / terminal_count as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            let avg_unit_price = if total_crypto_volume > 0.0 {
+                total_fiat_volume / total_crypto_volume
+            } else {
+                0.0
+            };
+
+            Ok((
+                adv_no.trim().to_string(),
+                AdOrderStats {
+                    total_orders,
+                    completed_orders,
+                    cancelled_orders,
+                    in_progress_orders,
+                    today_orders,
+                    total_crypto_volume: (total_crypto_volume * 100.0).round() / 100.0,
+                    total_fiat_volume: (total_fiat_volume * 100.0).round() / 100.0,
+                    total_commission_usdt: (total_commission_usdt * 10000.0).round() / 10000.0,
+                    avg_unit_price: (avg_unit_price * 10000.0).round() / 10000.0,
+                    completion_rate,
+                    last_order_at,
+                },
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+
+    for row in rows.flatten() {
+        map.insert(row.0, row.1);
+    }
+
+    Ok(map)
+}
+
+pub fn load_stored_ads_with_stats(conn: &Connection) -> Result<Vec<P2PUserAd>, String> {
+    let stats_map = compute_ads_order_stats(conn)?;
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT
+                adv_no, adv_type, adv_type_raw, asset, fiat_unit,
+                price, price_type, price_floating_ratio,
+                surplus_amount, init_amount, tradable_quantity,
+                min_fiat, max_fiat, dynamic_max_fiat,
+                status_code, status_label, is_active,
+                pay_time_limit, classify, trade_methods_json,
+                remarks, auto_reply_msg,
+                buyer_kyc_limit, buyer_reg_days_limit, buyer_btc_position_limit,
+                create_time, adv_update_time, synced_at
+             FROM binance_ads
+             WHERE status_label != 'CERRADO'
+             ORDER BY is_active DESC, status_code ASC, adv_update_time DESC, adv_no DESC",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            let adv_no: String = row.get(0)?;
+            let surplus_amount: f64 = row.get(8).unwrap_or(0.0);
+            let init_amount: f64 = row.get(9).unwrap_or(0.0);
+            let tm_json: String = row.get(19).unwrap_or_else(|_| "[]".to_string());
+            let trade_method_details: Vec<AdTradeMethod> =
+                serde_json::from_str(&tm_json).unwrap_or_default();
+            let trade_methods: Vec<String> = trade_method_details
+                .iter()
+                .map(|m| m.name.clone())
+                .collect();
+
+            Ok(P2PUserAd {
+                adv_no: adv_no.clone(),
+                adv_type: row.get(1).unwrap_or_else(|_| "VENTA".to_string()),
+                adv_type_raw: row.get(2).unwrap_or_else(|_| "SELL".to_string()),
+                asset: row.get(3).unwrap_or_else(|_| "USDT".to_string()),
+                fiat_unit: row.get(4).unwrap_or_else(|_| "VES".to_string()),
+                price: row.get(5).unwrap_or(0.0),
+                price_type: row.get(6).unwrap_or(1),
+                price_floating_ratio: row.get(7).unwrap_or(100.0),
+                surplus_amount,
+                init_amount,
+                tradable_quantity: row.get(10).unwrap_or(surplus_amount),
+                fill_pct: compute_fill_pct(init_amount, surplus_amount),
+                min_fiat: row.get(11).unwrap_or(0.0),
+                max_fiat: row.get(12).unwrap_or(0.0),
+                dynamic_max_fiat: row.get(13).unwrap_or(0.0),
+                status_code: row.get(14).unwrap_or_else(|_| "1".to_string()),
+                status_label: row.get(15).unwrap_or_else(|_| "ACTIVO".to_string()),
+                is_active: row.get::<_, i64>(16).unwrap_or(0) != 0,
+                pay_time_limit: row.get(17).unwrap_or(15),
+                classify: row.get(18).unwrap_or_else(|_| "mass".to_string()),
+                trade_methods,
+                trade_method_details,
+                remarks: row.get(20).unwrap_or_default(),
+                auto_reply_msg: row.get(21).unwrap_or_default(),
+                buyer_kyc_limit: row.get(22).unwrap_or(0),
+                buyer_reg_days_limit: row.get(23).unwrap_or(0),
+                buyer_btc_position_limit: row.get(24).unwrap_or(0.0),
+                create_time: row.get(25).unwrap_or(0),
+                adv_update_time: row.get(26).unwrap_or(0),
+                updated_at: row.get(27).unwrap_or_default(),
+                stats: stats_map.get(&adv_no).cloned().unwrap_or_default(),
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut result = Vec::new();
+    for r in rows.flatten() {
+        result.push(r);
+    }
+
+    Ok(result)
+}
+
+pub fn load_orders_for_ad(
+    conn: &Connection,
+    adv_no: &str,
+    limit: i64,
+) -> Result<Vec<AdLinkedOrder>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT
+                order_number, order_type, asset, fiat_currency,
+                fiat_amount, crypto_amount, unit_price, commission_usdt,
+                COALESCE(pay_method, '-'), COALESCE(counterparty, '-'),
+                COALESCE(order_date, '-'), COALESCE(order_status, 'COMPLETED')
+             FROM binance_orders
+             WHERE adv_no = ?1 AND source != 'DEMO'
+             ORDER BY create_timestamp DESC
+             LIMIT ?2",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let rows = stmt
+        .query_map(rusqlite::params![adv_no.trim(), limit.clamp(1, 200)], |row| {
+            Ok(AdLinkedOrder {
+                order_number: row.get(0)?,
+                order_type: row.get(1)?,
+                asset: row.get(2)?,
+                fiat_currency: row.get(3)?,
+                fiat_amount: row.get(4).unwrap_or(0.0),
+                crypto_amount: row.get(5).unwrap_or(0.0),
+                unit_price: row.get(6).unwrap_or(0.0),
+                commission_usdt: row.get(7).unwrap_or(0.0),
+                pay_method: row.get(8)?,
+                counterparty: row.get(9)?,
+                order_date: row.get(10)?,
+                order_status: row.get(11)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut result = Vec::new();
+    for r in rows.flatten() {
+        result.push(r);
     }
 
     Ok(result)
@@ -539,11 +1179,8 @@ pub fn verify_merchant_api_access(
 }
 
 pub fn verify_merchant_credentials(api_key: &str, api_secret: &str) -> Result<(), String> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
-        .map_err(|e| e.to_string())?;
-    verify_merchant_api_access(&client, api_key, api_secret)
+    let client = shared_http_client()?;
+    verify_merchant_api_access(client, api_key, api_secret)
 }
 
 fn fetch_merchant_nicknames_window(
@@ -651,10 +1288,7 @@ pub fn fetch_stale_order_status_updates(
         return Vec::new();
     }
 
-    let Ok(client) = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
-    else {
+    let Ok(client) = shared_http_client() else {
         return Vec::new();
     };
 
@@ -664,7 +1298,7 @@ pub fn fetch_stale_order_status_updates(
             "adOrderNo": ord_no
         });
         if let Ok(json_data) = post_merchant_c2c(
-            &client,
+            client,
             api_key,
             api_secret,
             "/sapi/v1/c2c/orderMatch/getUserOrderDetail",
@@ -695,10 +1329,15 @@ pub fn apply_order_status_updates(
     }
 
     let mut updated = 0usize;
-    if let Ok(mut stmt) = conn.prepare("UPDATE binance_orders SET order_status = ?1 WHERE order_number = ?2") {
+    if let Ok(mut stmt) = conn.prepare(
+        "UPDATE binance_orders SET order_status = ?1
+         WHERE order_number = ?2 AND COALESCE(order_status, '') != ?1",
+    ) {
         for (ord_no, new_status) in updates {
-            if stmt.execute(rusqlite::params![new_status, ord_no]).is_ok() {
-                updated += 1;
+            if let Ok(changed) = stmt.execute(rusqlite::params![new_status, ord_no]) {
+                if changed > 0 {
+                    updated += 1;
+                }
             }
         }
     }
@@ -710,18 +1349,19 @@ pub fn fetch_c2c_orders_range<F>(
     api_secret: &str,
     start_ms: i64,
     end_ms: i64,
+    verify_access: bool,
+    known_unmasked_orders: &std::collections::HashSet<String>,
     mut on_progress: F,
 ) -> Result<Vec<NormalizedC2cOrder>, String>
 where
     F: FnMut(usize, usize, usize, &str),
 {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = shared_http_client()?;
 
-    // Validar acceso de Comerciante P2P Verificado (Merchant API) antes de iniciar la descarga
-    verify_merchant_api_access(&client, api_key, api_secret)?;
+    // Validar acceso de Comerciante P2P Verificado solo cuando corresponda (sync completo / primera vez)
+    if verify_access {
+        verify_merchant_api_access(client, api_key, api_secret)?;
+    }
 
     let window_ms: i64 = 15 * 24 * 60 * 60 * 1000;
     let mut normalized_orders: HashMap<String, NormalizedC2cOrder> = HashMap::new();
@@ -753,7 +1393,8 @@ where
 
         let mut window_order_numbers: Vec<String> = Vec::new();
 
-        for trade_type in &["BUY", "SELL"] {
+        let fetch_side = |trade_type: &str| -> Result<Vec<NormalizedC2cOrder>, String> {
+            let mut side_orders = Vec::new();
             let mut page = 1;
             loop {
                 let ts = current_timestamp_ms();
@@ -803,7 +1444,7 @@ where
                         "-".to_string()
                     };
 
-                    let raw_type = item.get("tradeType").and_then(|v| v.as_str()).unwrap_or(*trade_type).to_uppercase();
+                    let raw_type = item.get("tradeType").and_then(|v| v.as_str()).unwrap_or(trade_type).to_uppercase();
                     let order_type = if raw_type == "BUY" { "COMPRA" } else { "VENTA" };
 
                     let fiat_amount = item.get("totalPrice").and_then(|v| v.as_str()).and_then(|s| s.parse().ok()).unwrap_or(0.0);
@@ -811,27 +1452,23 @@ where
                     let unit_price = item.get("unitPrice").and_then(|v| v.as_str()).and_then(|s| s.parse().ok()).unwrap_or(0.0);
                     let commission = item.get("commission").and_then(|v| v.as_str()).and_then(|s| s.parse().ok()).unwrap_or(0.0);
 
-                    window_order_numbers.push(order_no.to_string());
-                    normalized_orders.insert(
-                        order_no.to_string(),
-                        NormalizedC2cOrder {
-                            order_number: order_no.to_string(),
-                            adv_no: item.get("advNo").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                            order_type: order_type.to_string(),
-                            asset: item.get("asset").and_then(|v| v.as_str()).unwrap_or("USDT").to_string(),
-                            fiat_currency: item.get("fiat").and_then(|v| v.as_str()).unwrap_or("VES").to_string(),
-                            fiat_amount,
-                            crypto_amount,
-                            unit_price,
-                            commission_usdt: commission,
-                            pay_method: item.get("payMethodName").and_then(|v| v.as_str()).unwrap_or("Transferencia Bancaria").to_string(),
-                            counterparty: item.get("counterPartNickName").and_then(|v| v.as_str()).unwrap_or("-").to_string(),
-                            create_timestamp: create_ts,
-                            order_date: dt_str,
-                            order_status: norm_status.to_string(),
-                            source: "API".to_string(),
-                        },
-                    );
+                    side_orders.push(NormalizedC2cOrder {
+                        order_number: order_no.to_string(),
+                        adv_no: item.get("advNo").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                        order_type: order_type.to_string(),
+                        asset: item.get("asset").and_then(|v| v.as_str()).unwrap_or("USDT").to_string(),
+                        fiat_currency: item.get("fiat").and_then(|v| v.as_str()).unwrap_or("VES").to_string(),
+                        fiat_amount,
+                        crypto_amount,
+                        unit_price,
+                        commission_usdt: commission,
+                        pay_method: item.get("payMethodName").and_then(|v| v.as_str()).unwrap_or("Transferencia Bancaria").to_string(),
+                        counterparty: item.get("counterPartNickName").and_then(|v| v.as_str()).unwrap_or("-").to_string(),
+                        create_timestamp: create_ts,
+                        order_date: dt_str,
+                        order_status: norm_status.to_string(),
+                        source: "API".to_string(),
+                    });
                 }
 
                 if items_array.len() < 50 {
@@ -839,13 +1476,42 @@ where
                 }
 
                 page += 1;
-                // Pequeña pausa amigable para ceder CPU al sistema (Fedora / GNOME)
-                std::thread::sleep(std::time::Duration::from_millis(150));
+                std::thread::sleep(Duration::from_millis(80));
             }
+            Ok(side_orders)
+        };
+
+        // Consultar BUY y SELL en paralelo dentro de la misma ventana
+        let (buy_res, sell_res) = std::thread::scope(|s| {
+            let buy_h = s.spawn(|| fetch_side("BUY"));
+            let sell_h = s.spawn(|| fetch_side("SELL"));
+            let b = buy_h
+                .join()
+                .map_err(|_| "Error en hilo de descarga BUY".to_string())?;
+            let sl = sell_h
+                .join()
+                .map_err(|_| "Error en hilo de descarga SELL".to_string())?;
+            Ok::<_, String>((b, sl))
+        })?;
+
+        for ord in buy_res?.into_iter().chain(sell_res?.into_iter()) {
+            window_order_numbers.push(ord.order_number.clone());
+            normalized_orders.insert(ord.order_number.clone(), ord);
         }
 
-        // Enriquecer con los nicks completos sin enmascarar vía Merchant API (listOrders)
-        if !window_order_numbers.is_empty() {
+        // Enriquecer solo órdenes sin nick completo conocido en SQLite (evita llamadas extra en carril rápido)
+        let orders_needing_nick: Vec<&String> = window_order_numbers
+            .iter()
+            .filter(|ord_no| {
+                !known_unmasked_orders.contains(*ord_no)
+                    && normalized_orders
+                        .get(*ord_no)
+                        .map(|o| !is_unmasked_nickname(&o.counterparty))
+                        .unwrap_or(false)
+            })
+            .collect();
+
+        if !orders_needing_nick.is_empty() {
             let nick_msg = format!(
                 "Resolviendo nicks completos de contrapartes ({} al {})...",
                 start_date_str, end_date_str
@@ -853,7 +1519,7 @@ where
             on_progress(current_window, total_windows, normalized_orders.len(), &nick_msg);
 
             let merchant_nicks = fetch_merchant_nicknames_window(
-                &client,
+                client,
                 api_key,
                 api_secret,
                 cur_start,
@@ -861,31 +1527,27 @@ where
             )?;
 
             let mut detail_fallback_count = 0usize;
-            for ord_no in &window_order_numbers {
-                if let Some(full_nick) = merchant_nicks.get(ord_no) {
-                    if let Some(ord) = normalized_orders.get_mut(ord_no) {
+            for ord_no in &orders_needing_nick {
+                if let Some(full_nick) = merchant_nicks.get(*ord_no) {
+                    if let Some(ord) = normalized_orders.get_mut(*ord_no) {
                         ord.counterparty = full_nick.clone();
                     }
                 } else if detail_fallback_count < 25 {
-                    let needs_detail = normalized_orders
-                        .get(ord_no)
-                        .map(|o| !is_unmasked_nickname(&o.counterparty))
-                        .unwrap_or(false);
-                    if needs_detail {
-                        detail_fallback_count += 1;
-                        if let Some(full_nick) = fetch_merchant_order_detail_nickname(&client, api_key, api_secret, ord_no) {
-                            if let Some(ord) = normalized_orders.get_mut(ord_no) {
-                                ord.counterparty = full_nick;
-                            }
+                    detail_fallback_count += 1;
+                    if let Some(full_nick) = fetch_merchant_order_detail_nickname(client, api_key, api_secret, ord_no) {
+                        if let Some(ord) = normalized_orders.get_mut(*ord_no) {
+                            ord.counterparty = full_nick;
                         }
-                        std::thread::sleep(std::time::Duration::from_millis(100));
                     }
+                    std::thread::sleep(Duration::from_millis(80));
                 }
             }
         }
 
-        // Ceder tiempo de CPU entre ventanas temporales de 15 días
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        // Ceder tiempo solo si quedan más ventanas históricas por consultar
+        if cur_start > start_ms {
+            std::thread::sleep(Duration::from_millis(80));
+        }
         cur_end = cur_start - 1;
     }
 
@@ -952,7 +1614,9 @@ where
         (inc_start, "INCREMENTAL".to_string())
     };
 
-    let orders = fetch_c2c_orders_range(&api_key, &api_secret, start_ms, now_ms, |cur_w, tot_w, found, msg| {
+    let verify_access = sync_mode != "INCREMENTAL" && sync_mode != "FAST";
+    let known_unmasked = std::collections::HashSet::new();
+    let orders = fetch_c2c_orders_range(&api_key, &api_secret, start_ms, now_ms, verify_access, &known_unmasked, |cur_w, tot_w, found, msg| {
         let calculated_pct = 10 + (((cur_w as f64) / (tot_w as f64)) * 75.0) as u8;
         let percent = calculated_pct.clamp(10, 85);
         progress_callback(SyncProgressEvent {
@@ -1030,7 +1694,21 @@ pub fn save_orders_batch(
                         WHEN counterparty IS NULL OR counterparty = '' OR counterparty = '-' THEN ?6
                         ELSE counterparty
                     END
-                 WHERE order_number = ?7",
+                 WHERE order_number = ?7
+                   AND (
+                       COALESCE(order_status, '') != ?1
+                       OR ABS(COALESCE(fiat_amount, 0.0) - ?2) > 1e-6
+                       OR ABS(COALESCE(crypto_amount, 0.0) - ?3) > 1e-8
+                       OR ABS(COALESCE(unit_price, 0.0) - ?4) > 1e-6
+                       OR ABS(COALESCE(commission_usdt, 0.0) - ?5) > 1e-8
+                       OR COALESCE(counterparty, '') != (
+                           CASE
+                               WHEN ?6 != '' AND ?6 != '-' AND instr(?6, '*') = 0 THEN ?6
+                               WHEN counterparty IS NULL OR counterparty = '' OR counterparty = '-' THEN ?6
+                               ELSE COALESCE(counterparty, '')
+                           END
+                       )
+                   )",
             )
             .map_err(|e| e.to_string())?;
 
@@ -1051,7 +1729,7 @@ pub fn save_orders_batch(
                 .unwrap_or(false);
 
             if exists {
-                let res = update_stmt.execute(rusqlite::params![
+                if let Ok(changed) = update_stmt.execute(rusqlite::params![
                     ord.order_status,
                     ord.fiat_amount,
                     ord.crypto_amount,
@@ -1059,9 +1737,10 @@ pub fn save_orders_batch(
                     ord.commission_usdt,
                     ord.counterparty,
                     ord.order_number,
-                ]);
-                if res.is_ok() {
-                    updated_orders += 1;
+                ]) {
+                    if changed > 0 {
+                        updated_orders += 1;
+                    }
                 }
             } else {
                 let res = insert_stmt.execute(rusqlite::params![
@@ -1285,10 +1964,7 @@ pub fn fetch_public_market_snapshot(
     only_merchants: bool,
 ) -> Result<PublicMarketSnapshot, String> {
     let start_time = std::time::Instant::now();
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = shared_http_client()?;
 
     let publisher_type = if only_merchants { Some("merchant") } else { None };
 
@@ -1338,8 +2014,20 @@ pub fn fetch_public_market_snapshot(
         Ok((total, ads))
     };
 
-    let (buy_total, buy_ads) = fetch_side("BUY")?;
-    let (sell_total, sell_ads) = fetch_side("SELL")?;
+    // Consultar ambos lados del libro (BUY y SELL) en paralelo
+    let (buy_res, sell_res) = std::thread::scope(|s| {
+        let buy_h = s.spawn(|| fetch_side("BUY"));
+        let sell_h = s.spawn(|| fetch_side("SELL"));
+        let b = buy_h
+            .join()
+            .map_err(|_| "Error en hilo de mercado público BUY".to_string())?;
+        let sl = sell_h
+            .join()
+            .map_err(|_| "Error en hilo de mercado público SELL".to_string())?;
+        Ok::<_, String>((b, sl))
+    })?;
+    let (buy_total, buy_ads) = buy_res?;
+    let (sell_total, sell_ads) = sell_res?;
 
     let buy_stats = compute_side_stats_from_ads(&buy_ads, "BUY", 5);
     let sell_stats = compute_side_stats_from_ads(&sell_ads, "SELL", 5);
@@ -1384,10 +2072,7 @@ pub fn fetch_public_market_snapshot(
 // ---------------------------------------------------------------------------
 
 pub fn fetch_binance_payment_methods(fiat: &str) -> Result<Vec<BinancePaymentMethod>, String> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = shared_http_client()?;
 
     let fiat_clean = fiat.trim().to_uppercase();
     let url = format!("{}/bapi/c2c/v2/public/c2c/adv/filter-conditions", P2P_PUBLIC_BASE_URL);
@@ -1437,10 +2122,7 @@ pub fn fetch_binance_payment_methods(fiat: &str) -> Result<Vec<BinancePaymentMet
 }
 
 pub fn fetch_binance_crypto_assets(fiat: &str) -> Result<Vec<BinanceCryptoAsset>, String> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = shared_http_client()?;
 
     let fiat_clean = fiat.trim().to_uppercase();
     let url = format!("{}/bapi/c2c/v2/friendly/c2c/portal/config", P2P_PUBLIC_BASE_URL);
@@ -1611,11 +2293,12 @@ mod tests {
         save_orders_batch(&conn, &[masked_order.clone()], 1700000000000, 1700000001000, "FULL_180D")
             .expect("initial save");
 
-        // 1. Incoming unmasked nick heals the masked nick
+        // 1. Incoming unmasked nick heals the masked nick -> counts as 1 real update
         let mut healed_order = masked_order.clone();
         healed_order.counterparty = "User-870e3".to_string();
-        save_orders_batch(&conn, &[healed_order], 1700000000000, 1700000001000, "INCREMENTAL")
+        let heal_res = save_orders_batch(&conn, &[healed_order.clone()], 1700000000000, 1700000001000, "INCREMENTAL")
             .expect("heal save");
+        assert_eq!(heal_res.updated_orders, 1);
 
         let cp_after_heal: String = conn
             .query_row(
@@ -1626,9 +2309,16 @@ mod tests {
             .expect("query healed");
         assert_eq!(cp_after_heal, "User-870e3");
 
-        // 2. Incoming masked nick does NOT overwrite the already-unmasked nick
-        save_orders_batch(&conn, &[masked_order], 1700000000000, 1700000001000, "INCREMENTAL")
+        // 2. Re-saving identical order does NOT count as updated (dirty flag = 0)
+        let noop_res = save_orders_batch(&conn, &[healed_order.clone()], 1700000000000, 1700000001000, "INCREMENTAL")
+            .expect("noop save");
+        assert_eq!(noop_res.updated_orders, 0);
+        assert_eq!(noop_res.new_orders, 0);
+
+        // 3. Incoming masked nick does NOT overwrite the already-unmasked nick and reports 0 updates
+        let masked_res = save_orders_batch(&conn, &[masked_order], 1700000000000, 1700000001000, "INCREMENTAL")
             .expect("preserve save");
+        assert_eq!(masked_res.updated_orders, 0);
 
         let cp_after_masked: String = conn
             .query_row(
@@ -1638,5 +2328,172 @@ mod tests {
             )
             .expect("query preserved");
         assert_eq!(cp_after_masked, "User-870e3");
+
+        // 4. Status transition counts as 1 real update
+        let mut status_changed = healed_order;
+        status_changed.order_status = "CANCELLED".to_string();
+        let status_res = save_orders_batch(&conn, &[status_changed], 1700000000000, 1700000001000, "INCREMENTAL")
+            .expect("status save");
+        assert_eq!(status_res.updated_orders, 1);
+    }
+
+    #[test]
+    fn test_parse_user_ad_and_status_normalization() {
+        let raw = serde_json::json!({
+            "advNo": "1234567890",
+            "tradeType": "SELL",
+            "asset": "USDT",
+            "fiatUnit": "VES",
+            "price": "56.45",
+            "priceType": 2,
+            "priceFloatingRatio": "101.2",
+            "surplusAmount": "250.0",
+            "initAmount": "1000.0",
+            "minSingleTransAmount": "5000",
+            "maxSingleTransAmount": "50000",
+            "dynamicMaxSingleTransAmount": "14112.5",
+            "advStatus": 3,
+            "payTimeLimit": 15,
+            "classify": "profession",
+            "remarks": "Solo titulares",
+            "autoReplyMsg": "Hola, envía comprobante",
+            "buyerKycLimit": 1,
+            "buyerRegDaysLimit": 30,
+            "tradeMethods": [
+                {
+                    "payId": "999",
+                    "identifier": "Banesco",
+                    "tradeMethodName": "Banesco",
+                    "payType": "BANK"
+                }
+            ]
+        });
+
+        let ad = parse_user_ad(&raw, "2026-12-03T12:00:00Z").expect("parsed ad");
+        assert_eq!(ad.adv_no, "1234567890");
+        assert_eq!(ad.adv_type, "VENTA");
+        assert_eq!(ad.status_code, "3");
+        assert_eq!(ad.status_label, "PAUSADO");
+        assert!(!ad.is_active);
+        assert_eq!(ad.price_type, 2);
+        assert!((ad.price_floating_ratio - 101.2).abs() < 1e-6);
+        assert!((ad.fill_pct - 75.0).abs() < 1e-6);
+        assert_eq!(ad.trade_methods, vec!["Banesco"]);
+        assert_eq!(ad.trade_method_details[0].pay_id.as_deref(), Some("999"));
+        assert_eq!(ad.remarks, "Solo titulares");
+    }
+
+    #[test]
+    fn test_save_ads_and_compute_order_stats() {
+        let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        conn.execute_batch(
+            "CREATE TABLE binance_ads (
+                adv_no TEXT PRIMARY KEY,
+                adv_type TEXT NOT NULL,
+                adv_type_raw TEXT NOT NULL,
+                asset TEXT NOT NULL DEFAULT 'USDT',
+                fiat_unit TEXT NOT NULL DEFAULT 'VES',
+                price REAL DEFAULT 0.0,
+                price_type INTEGER DEFAULT 1,
+                price_floating_ratio REAL DEFAULT 100.0,
+                surplus_amount REAL DEFAULT 0.0,
+                init_amount REAL DEFAULT 0.0,
+                tradable_quantity REAL DEFAULT 0.0,
+                min_fiat REAL DEFAULT 0.0,
+                max_fiat REAL DEFAULT 0.0,
+                dynamic_max_fiat REAL DEFAULT 0.0,
+                status_code TEXT DEFAULT '1',
+                status_label TEXT DEFAULT 'ACTIVO',
+                is_active INTEGER DEFAULT 1,
+                pay_time_limit INTEGER DEFAULT 15,
+                classify TEXT DEFAULT 'mass',
+                trade_methods_json TEXT DEFAULT '[]',
+                remarks TEXT DEFAULT '',
+                auto_reply_msg TEXT DEFAULT '',
+                buyer_kyc_limit INTEGER DEFAULT 0,
+                buyer_reg_days_limit INTEGER DEFAULT 0,
+                buyer_btc_position_limit REAL DEFAULT 0.0,
+                create_time INTEGER DEFAULT 0,
+                adv_update_time INTEGER DEFAULT 0,
+                synced_at TEXT NOT NULL
+            );
+            CREATE TABLE binance_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_number TEXT UNIQUE NOT NULL,
+                adv_no TEXT,
+                order_type TEXT NOT NULL,
+                asset TEXT DEFAULT 'USDT',
+                fiat_currency TEXT DEFAULT 'VES',
+                fiat_amount REAL DEFAULT 0.0,
+                crypto_amount REAL DEFAULT 0.0,
+                unit_price REAL DEFAULT 0.0,
+                commission_usdt REAL DEFAULT 0.0,
+                pay_method TEXT,
+                counterparty TEXT,
+                create_timestamp INTEGER DEFAULT 0,
+                order_date TEXT,
+                order_status TEXT DEFAULT 'COMPLETED',
+                source TEXT DEFAULT 'API'
+            );",
+        )
+        .expect("schema");
+
+        let raw_detail = serde_json::json!({
+            "advNo": "ADV-100",
+            "tradeType": "BUY",
+            "asset": "USDT",
+            "fiatUnit": "VES",
+            "price": "55.00",
+            "surplusAmount": "400.0",
+            "initAmount": "500.0",
+            "advStatus": "1",
+            "remarks": "Pago rápido",
+            "tradeMethods": [{ "identifier": "PagoMovil", "tradeMethodName": "Pago Movil" }]
+        });
+        let ad_detail = parse_user_ad(&raw_detail, "2026-12-03T12:00:00Z").unwrap();
+        save_ads_batch(&conn, &[ad_detail]).expect("save detail");
+
+        // Subsequent list sync omits remarks -> must preserve existing remarks
+        let raw_list = serde_json::json!({
+            "advNo": "ADV-100",
+            "tradeType": "BUY",
+            "asset": "USDT",
+            "fiatUnit": "VES",
+            "price": "55.20",
+            "surplusAmount": "300.0",
+            "initAmount": "500.0",
+            "advStatus": "1",
+            "tradeMethods": [{ "identifier": "PagoMovil", "tradeMethodName": "Pago Movil" }]
+        });
+        let ad_list = parse_user_ad(&raw_list, "2026-12-03T12:05:00Z").unwrap();
+        save_ads_batch(&conn, &[ad_list]).expect("save list");
+
+        conn.execute(
+            "INSERT INTO binance_orders (order_number, adv_no, order_type, asset, fiat_currency, fiat_amount, crypto_amount, unit_price, commission_usdt, pay_method, counterparty, create_timestamp, order_date, order_status, source)
+             VALUES ('O1', 'ADV-100', 'COMPRA', 'USDT', 'VES', 5500.0, 100.0, 55.0, 0.1, 'Pago Movil', 'Alice', 1700000000000, '2026-12-03T10:00:00Z', 'COMPLETED', 'API'),
+                    ('O2', 'ADV-100', 'COMPRA', 'USDT', 'VES', 2760.0, 50.0, 55.2, 0.05, 'Pago Movil', 'Bob', 1700000005000, '2026-12-03T11:00:00Z', 'CANCELLED', 'API')",
+            [],
+        )
+        .expect("insert orders");
+
+        let loaded = load_stored_ads_with_stats(&conn).expect("load ads");
+        assert_eq!(loaded.len(), 1);
+        let ad = &loaded[0];
+        assert_eq!(ad.remarks, "Pago rápido");
+        assert!((ad.price - 55.20).abs() < 1e-6);
+        assert_eq!(ad.stats.total_orders, 2);
+        assert_eq!(ad.stats.completed_orders, 1);
+        assert_eq!(ad.stats.cancelled_orders, 1);
+        assert!((ad.stats.total_crypto_volume - 100.0).abs() < 1e-6);
+        assert!((ad.stats.completion_rate - 50.0).abs() < 1e-6);
+
+        let linked = load_orders_for_ad(&conn, "ADV-100", 10).expect("load orders");
+        assert_eq!(linked.len(), 2);
+
+        // Reconciliar anuncios cerrados: si Binance ya no devuelve ADV-100, se marca CERRADO
+        let closed_count = reconcile_closed_ads(&conn, &[]).expect("reconcile closed");
+        assert_eq!(closed_count, 1);
+        let loaded_after_close = load_stored_ads_with_stats(&conn).expect("load after close");
+        assert!(loaded_after_close.is_empty());
     }
 }

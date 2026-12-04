@@ -81,6 +81,20 @@ export const binanceApi = {
     return [];
   },
 
+  getStoredMyAds: async () => {
+    if (isTauriDesktop()) {
+      return await invoke('get_stored_my_ads');
+    }
+    return [];
+  },
+
+  getMyAdDetail: async (advNo) => {
+    if (isTauriDesktop()) {
+      return await invoke('get_my_ad_detail', { advNo: String(advNo) });
+    }
+    return null;
+  },
+
   getPublicMarketConfig: async () => {
     if (isTauriDesktop()) {
       return await invoke('get_public_market_config');
@@ -110,6 +124,20 @@ export const binanceApi = {
       last_synced_at: new Date().toLocaleTimeString(),
       period: 'Modo Web Mock',
     };
+  },
+
+  setPollerConfig: async (payload = {}) => {
+    if (isTauriDesktop()) {
+      return await invoke('set_poller_config', { payload });
+    }
+    return null;
+  },
+
+  triggerPollerWake: async (payload = {}) => {
+    if (isTauriDesktop()) {
+      return await invoke('trigger_poller_wake', { payload });
+    }
+    return null;
   },
 
   testPublicMarketConnection: async () => ({ status: 'ok', latency_ms: 12 }),

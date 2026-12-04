@@ -1,17 +1,15 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { Activity, Megaphone } from 'lucide-react';
 import P2PMarketChartCard from '../market/P2PMarketChartCard';
 import MyAdsSection from '../dashboard/MyAdsSection';
 import { useP2PMarketBoard } from '../../hooks/useP2PMarketBoard';
 import { useOperationsDashboard } from '../../hooks/useOperationsDashboard';
+import { useMyAds } from '../../hooks/useMyAds';
 import {
   fmtFiat,
   fmtUsdt,
   fmtRate,
 } from '../../utils/operationsMetrics';
-
-// Constantes referenciales vacías para evitar re-renders por props inestables ([])
-const EMPTY_ARRAY = [];
 
 export default function OperationsDashboard({
   isActive = true,
@@ -46,10 +44,21 @@ export default function OperationsDashboard({
   }, [onNavigateSettings]);
 
   const stats = data?.analytics || {};
-  const fiat = stats.primary_fiat || 'VES';
+  const fiat = stats.primary_fiat || fiatCurrency || 'VES';
   const cryptoAsset = stats.target_asset || selectedAsset || 'USDT';
-  const ads = data?.my_ads || EMPTY_ARRAY;
-  const activeAdsCount = ads.filter((a) => a.is_active).length;
+
+  // Hook dedicado de "Mis Anuncios" (SQLite + Binance Merchant API + Analítica por adv_no)
+  const myAdsState = useMyAds({
+    isActive,
+    isAdsTabActive: activeTab === 'ads',
+    apiConfigured: Boolean(apiConfigured),
+    selectedAsset: cryptoAsset,
+    fiatCurrency: fiat,
+    refreshTrigger,
+  });
+
+  const ads = myAdsState.ads;
+  const activeAdsCount = myAdsState.summary.activeCount || 0;
 
   // Hook del Mercado P2P en vivo y evaluación de competencia en pizarra
   const marketBoard = useP2PMarketBoard({
@@ -67,7 +76,7 @@ export default function OperationsDashboard({
           <button
             type="button"
             onClick={() => setActiveTab('market')}
-            className={`inline-flex h-6 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all ${
+            className={`inline-flex h-6 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all cursor-pointer ${
               activeTab === 'market'
                 ? 'bg-amber-500/20 text-amber-300 font-semibold shadow-xs'
                 : 'text-slate-400 hover:text-slate-200'
@@ -79,7 +88,7 @@ export default function OperationsDashboard({
           <button
             type="button"
             onClick={() => setActiveTab('ads')}
-            className={`inline-flex h-6 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all ${
+            className={`inline-flex h-6 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-all cursor-pointer ${
               activeTab === 'ads'
                 ? 'bg-amber-500/20 text-amber-300 font-semibold shadow-xs'
                 : 'text-slate-400 hover:text-slate-200'
@@ -88,7 +97,7 @@ export default function OperationsDashboard({
             <Megaphone className="h-3.5 w-3.5" />
             <span>Mis Anuncios</span>
             {ads.length > 0 && (
-              <span className={`ml-1 rounded-md px-1.5 py-0.2 text-[10px] font-mono tabular-nums ${
+              <span className={`ml-1 rounded-md px-1.5 py-0.2 text-[10px] tabular-nums ${
                 activeAdsCount > 0
                   ? 'bg-emerald-500/20 text-emerald-300 font-semibold'
                   : 'bg-slate-800/80 text-slate-400'
@@ -123,7 +132,18 @@ export default function OperationsDashboard({
       {activeTab === 'ads' && (
         <section>
           <MyAdsSection
-            ads={ads}
+            ads={myAdsState.filteredAds}
+            summary={myAdsState.summary}
+            error={myAdsState.error}
+            statusFilter={myAdsState.statusFilter}
+            onChangeStatusFilter={myAdsState.setStatusFilter}
+            sideFilter={myAdsState.sideFilter}
+            onChangeSideFilter={myAdsState.setSideFilter}
+            searchQuery={myAdsState.searchQuery}
+            onChangeSearchQuery={myAdsState.setSearchQuery}
+            onRefreshAds={myAdsState.refreshAds}
+            apiConfigured={Boolean(apiConfigured)}
+            onOpenSettings={handleNavigateConnections}
             evaluateMyAdOnBoard={marketBoard.evaluateMyAdOnBoard}
             fmtUsdt={fmtUsdt}
             fmtFiat={fmtFiat}

@@ -1,29 +1,35 @@
 import React, { useState, memo } from 'react';
-import { Megaphone, ChevronDown, Check, Copy } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Search,
+  Eye,
+} from 'lucide-react';
+import { Button, Input, Badge } from '../ui';
 import { useSafeTimeout } from '../../hooks/useSafeTimeout';
+import AdDetailsModal from '../modals/AdDetailsModal';
 
 function MyAdsSection({
   ads = [],
+  summary = {},
+  error = null,
+  statusFilter = 'ALL',
+  onChangeStatusFilter,
+  sideFilter = 'ALL',
+  onChangeSideFilter,
+  searchQuery = '',
+  onChangeSearchQuery,
+  onRefreshAds,
+  apiConfigured = false,
+  onOpenSettings,
   evaluateMyAdOnBoard,
   fmtUsdt,
   fmtFiat,
   fmtRate,
 }) {
-  const [isAdsExpanded, setIsAdsExpanded] = useState(() => {
-    const saved = localStorage.getItem('p2p_ads_expanded');
-    return saved !== null ? saved === 'true' : true;
-  });
-
   const [copiedAdPriceId, setCopiedAdPriceId] = useState(null);
+  const [selectedAd, setSelectedAd] = useState(null);
   const { setSafeTimeout } = useSafeTimeout();
-
-  const toggleAdsExpanded = () => {
-    setIsAdsExpanded((prev) => {
-      const next = !prev;
-      localStorage.setItem('p2p_ads_expanded', String(next));
-      return next;
-    });
-  };
 
   const handleCopySuggestedPrice = (e, advNo, priceVal) => {
     e.stopPropagation();
@@ -33,279 +39,352 @@ function MyAdsSection({
     setSafeTimeout('copy_ad', () => setCopiedAdPriceId(null), 1800);
   };
 
-  const activeAdsCount = ads.filter((a) => a.is_active).length;
-
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/60 shadow-sm overflow-hidden transition-all">
-      {/* Cabecera interactiva / Acordeón Completo */}
-      <div
-        onClick={toggleAdsExpanded}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            toggleAdsExpanded();
-          }
-        }}
-        className="flex w-full items-center justify-between gap-3 p-3.5 sm:px-4 cursor-pointer group select-none hover:bg-slate-800/60 transition-colors"
-        title={isAdsExpanded ? 'Clic para colapsar sección de anuncios' : 'Clic para expandir sección de anuncios'}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20 group-hover:border-amber-500/40 group-hover:bg-amber-500/20 transition-all shrink-0">
-            <Megaphone className="h-4 w-4" />
+    <section className="space-y-4">
+      {/* 1. Barra de Herramientas y Filtros (Desktop-first, sin overflow-x-auto) */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-800/80 bg-slate-900/60 p-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Cápsula de Estado */}
+          <div className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-800/80 bg-slate-950/70 p-1">
+            {[
+              { id: 'ALL', label: `Todos (${summary.totalCount || 0})` },
+              { id: 'ACTIVO', label: `Activos (${summary.activeCount || 0})` },
+              { id: 'PAUSADO', label: `Pausados (${summary.pausedCount || 0})` },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onChangeStatusFilter?.(tab.id)}
+                className={`inline-flex h-6 items-center rounded-lg px-2.5 text-xs font-medium transition-all cursor-pointer ${
+                  statusFilter === tab.id
+                    ? 'bg-amber-500/20 text-amber-300 font-semibold shadow-xs'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 group-hover:text-white transition-colors">
-                Mis Anuncios en Binance P2P
-              </h2>
-              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400 shrink-0">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>{activeAdsCount} activos</span>
-              </span>
-            </div>
-            {/* Resumen rápido visible cuando está colapsado */}
-            {!isAdsExpanded && ads.length > 0 && (
-              <p className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-2 truncate">
-                {ads.map((ad, idx) => {
-                  const boardInfo = ad.is_active && evaluateMyAdOnBoard ? evaluateMyAdOnBoard(ad) : null;
-                  return (
-                    <span key={ad.adv_no || idx} className="inline-flex items-center gap-1 text-slate-300">
-                      <strong className={ad.adv_type === 'COMPRA' ? 'text-emerald-400' : 'text-rose-400'}>
-                        {ad.adv_type}
-                      </strong>
-                      <span className="font-mono">
-                        {fmtUsdt ? fmtUsdt(ad.surplus_amount) : ad.surplus_amount} {ad.asset}
-                      </span>
-                      <span className="text-slate-500">@</span>
-                      <span className="font-mono text-white">
-                        {fmtRate ? fmtRate(ad.price) : ad.price} {ad.fiat_unit}
-                      </span>
-                      {boardInfo && (
-                        <span
-                          className={`rounded px-1 py-0 text-[9px] font-bold ${
-                            boardInfo.rank === 1
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                              : 'bg-slate-800 text-amber-300 border border-slate-700'
-                          }`}
-                          title={`Aparece en ${boardInfo.boardLabel} de Binance en el puesto #${boardInfo.rank}`}
-                        >
-                          #{boardInfo.rank}
-                        </span>
-                      )}
-                      {idx < ads.length - 1 && <span className="text-slate-600">·</span>}
-                    </span>
-                  );
-                })}
-              </p>
-            )}
-            {isAdsExpanded && (
-              <span className="block text-[11px] text-slate-500 mt-0.5">
-                Estado en vivo de tus ofertas publicadas, saldo remanente y cotización configurada
-              </span>
-            )}
+
+          {/* Cápsula de Lado */}
+          <div className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-800/80 bg-slate-950/70 p-1">
+            {[
+              { id: 'ALL', label: 'Ambos' },
+              { id: 'COMPRA', label: 'Compra' },
+              { id: 'VENTA', label: 'Venta' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onChangeSideFilter?.(tab.id)}
+                className={`inline-flex h-6 items-center rounded-lg px-2.5 text-xs font-medium transition-all cursor-pointer ${
+                  sideFilter === tab.id
+                    ? 'bg-amber-500/20 text-amber-300 font-semibold shadow-xs'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
+
         </div>
 
-        {/* Indicador Chevron */}
-        <div className="flex items-center gap-1.5 text-slate-400 group-hover:text-slate-200 transition-colors shrink-0 pl-2">
-          <span className="hidden sm:inline text-[11px] font-medium text-slate-500 group-hover:text-slate-400">
-            {isAdsExpanded ? 'Colapsar' : 'Expandir'}
-          </span>
-          <ChevronDown
-            className={`h-4 w-4 transition-transform duration-200 ${
-              isAdsExpanded ? 'rotate-180 text-amber-400' : 'text-slate-400'
-            }`}
+        {/* Buscador a la derecha */}
+        <div className="w-64">
+          <Input
+            size="sm"
+            icon={Search}
+            value={searchQuery}
+            onChange={(e) => onChangeSearchQuery?.(e.target.value)}
+            placeholder="Buscar banco, ID o par..."
           />
         </div>
       </div>
 
-      {/* Tarjetas o Grid de Anuncios (Solo si está expandido) */}
-      {isAdsExpanded && (
-        <div className="border-t border-slate-800/80 p-3.5 sm:p-4 bg-slate-950/30">
-          {ads.length === 0 ? (
-            <div className="rounded-xl border border-slate-800/80 bg-slate-900/40 p-4 text-center">
-              <p className="text-xs text-slate-400">
-                No tienes anuncios publicados o activos en este momento en tu cuenta de Binance P2P.
-              </p>
-              <span className="text-[11px] text-slate-500 mt-0.5 block">
-                Cuando publiques un anuncio de compra o venta en Binance, aparecerá aquí con su saldo y precio.
-              </span>
+      {/* Mensaje de error si falla la API */}
+      {error && (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300 flex items-center justify-between gap-2">
+          <span>{error}</span>
+          <Button type="button" variant="ghost" size="xs" onClick={onRefreshAds}>
+            Reintentar
+          </Button>
+        </div>
+      )}
+
+      {/* 2. Listado / Grid de Anuncios */}
+      {!apiConfigured ? (
+        <div className="rounded-xl border border-slate-800/80 bg-slate-900/50 p-6 text-center space-y-2.5">
+          <p className="text-sm font-semibold text-slate-200">
+            Conecta tu API de Comerciante Binance P2P
+          </p>
+          <p className="text-xs text-slate-400 max-w-md mx-auto">
+            Configura tu API Key de solo lectura para monitorear tus anuncios en tiempo real, su posición en pizarra y su rendimiento histórico.
+          </p>
+          {onOpenSettings && (
+            <div className="pt-1">
+              <Button type="button" variant="primary" size="sm" onClick={onOpenSettings}>
+                Configurar Binance API
+              </Button>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {ads.map((ad) => {
-                const isBuy = ad.adv_type === 'COMPRA';
-                const isOnline = ad.is_active;
-                const boardInfo = isOnline && evaluateMyAdOnBoard ? evaluateMyAdOnBoard(ad) : null;
-                return (
-                  <div
-                    key={ad.adv_no}
-                    className={`relative rounded-xl border p-4 transition-all shadow-sm flex flex-col justify-between ${
-                      isOnline
-                        ? isBuy
-                          ? 'border-emerald-500/30 bg-slate-900/70 hover:border-emerald-500/50'
-                          : 'border-rose-500/30 bg-slate-900/70 hover:border-rose-500/50'
-                        : 'border-slate-800/80 bg-slate-900/30 opacity-75'
-                    }`}
-                  >
-                    {/* Fila Superior: Tipo, Moneda, Puesto y Estado */}
-                    <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-xs font-bold ${
-                            isBuy
-                              ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                              : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
-                          }`}
-                        >
-                          {ad.adv_type} {ad.asset}
-                        </span>
-                        <span className="text-xs font-semibold text-slate-300">
-                          / {ad.fiat_unit}
-                        </span>
-                      </div>
+          )}
+        </div>
+      ) : ads.length === 0 ? (
+        <div className="rounded-xl border border-slate-800/80 bg-slate-900/50 p-6 text-center space-y-1.5">
+          <p className="text-xs font-medium text-slate-300">
+            {summary.totalCount > 0
+              ? 'No hay anuncios que coincidan con los filtros seleccionados.'
+              : 'No se encontraron anuncios publicados en tu cuenta de Binance P2P.'}
+          </p>
+          <p className="text-[11px] text-slate-500">
+            {summary.totalCount > 0
+              ? 'Prueba cambiar el filtro de estado, lado o limpiar la búsqueda.'
+              : 'Cuando publiques un anuncio de compra o venta en Binance, aparecerá aquí con su saldo, posición y métricas.'}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+          {ads.map((ad) => {
+            const isBuy = ad.adv_type === 'COMPRA';
+            const isOnline = ad.is_active;
+            const boardInfo = isOnline && evaluateMyAdOnBoard ? evaluateMyAdOnBoard(ad) : null;
+            const stats = ad.stats || {};
+            const fillPct = Number(ad.fill_pct || 0);
+            const statusVariant =
+              ad.status_label === 'ACTIVO'
+                ? 'success'
+                : ad.status_label === 'PAUSADO'
+                ? 'warning'
+                : 'neutral';
 
-                      <div className="flex items-center gap-2">
-                        {boardInfo && (
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold border ${
-                              boardInfo.rank === 1
-                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                                : boardInfo.rank <= 5
-                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                                : 'bg-slate-800 text-slate-300 border-slate-700'
-                            }`}
-                            title={`Tu anuncio de ${ad.adv_type} se muestra en la ${boardInfo.boardLabel} de Binance en el puesto #${boardInfo.rank}`}
-                          >
-                            {boardInfo.boardLabel}: #{boardInfo.rank}
-                          </span>
-                        )}
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold ${
-                            isOnline
-                              ? 'bg-emerald-500/15 text-emerald-400'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          {isOnline && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />}
-                          {ad.status_label}
-                        </span>
-                        <span className="text-[10px] font-mono text-slate-500" title={`ID: ${ad.adv_no}`}>
-                          #{ad.adv_no ? ad.adv_no.slice(-6) : ''}
-                        </span>
-                      </div>
+            return (
+              <div
+                key={ad.adv_no}
+                className={`relative rounded-xl border p-4 transition-all shadow-sm flex flex-col justify-between gap-3 ${
+                  isOnline
+                    ? isBuy
+                      ? 'border-emerald-500/30 bg-slate-900/70 hover:border-emerald-500/50'
+                      : 'border-rose-500/30 bg-slate-900/70 hover:border-rose-500/50'
+                    : 'border-slate-800/80 bg-slate-900/40 opacity-85 hover:opacity-100'
+                }`}
+              >
+                {/* Fila Superior: Tipo, Par, Tipo de precio, Puesto y Estado */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <Badge variant={isBuy ? 'success' : 'danger'} size="sm">
+                      {ad.adv_type} {ad.asset}
+                    </Badge>
+                    <span className="text-xs font-semibold text-slate-300">/ {ad.fiat_unit}</span>
+                    {ad.price_type === 2 && (
+                      <Badge variant="info" size="xs">
+                        Flotante {Number(ad.price_floating_ratio || 100).toFixed(1)}%
+                      </Badge>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {boardInfo && (
+                      <Badge
+                        variant={boardInfo.rank === 1 ? 'warning' : boardInfo.rank <= 5 ? 'success' : 'neutral'}
+                        size="xs"
+                        title={`Tu anuncio de ${ad.adv_type} se muestra en ${boardInfo.boardLabel} de Binance en el puesto #${boardInfo.rank}`}
+                      >
+                        {boardInfo.boardLabel}: #{boardInfo.rank}
+                      </Badge>
+                    )}
+                    <Badge variant={statusVariant} dot={isOnline} size="xs">
+                      {ad.status_label}
+                    </Badge>
+                    <span
+                      className="text-[10px] text-slate-500 tabular-nums"
+                      title={`ID: ${ad.adv_no}`}
+                    >
+                      #{ad.adv_no ? ad.adv_no.slice(-6) : ''}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Fila Central: Datos Financieros vs Competencia */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Bloque Izquierdo: Precio, Saldo y Progreso de Consumo */}
+                  <div className="rounded-lg border border-slate-800/80 bg-slate-950/50 p-2.5 flex flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase font-semibold text-slate-400">
+                        Precio
+                      </span>
+                      <span className="text-sm font-bold text-white tabular-nums">
+                        {fmtRate ? fmtRate(ad.price) : ad.price}{' '}
+                        <span className="text-[10px] font-normal text-slate-400">{ad.fiat_unit}</span>
+                      </span>
                     </div>
 
-                    {/* Fila Central Dividida en 2 Bloques: Datos Financieros vs Inteligencia */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 my-3">
-                      {/* Bloque Izquierdo: Precios y Saldo Remanente */}
-                      <div className="rounded-lg border border-slate-800/80 bg-slate-950/50 p-2.5 flex flex-col justify-between gap-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] uppercase font-semibold text-slate-400">
-                            Precio Configurado
+                    <div className="border-t border-slate-800/60 pt-1.5 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-semibold text-slate-400">
+                          Disponible
+                        </span>
+                        <span className="text-xs font-bold text-emerald-400 tabular-nums">
+                          {fmtUsdt ? fmtUsdt(ad.surplus_amount) : ad.surplus_amount}{' '}
+                          <span className="text-[10px] font-normal text-slate-400">
+                            / {fmtUsdt ? fmtUsdt(ad.init_amount) : ad.init_amount} {ad.asset}
                           </span>
-                          <span className="text-sm font-bold text-white tabular-nums font-mono">
-                            {fmtRate ? fmtRate(ad.price) : ad.price}{' '}
-                            <span className="text-[10px] font-normal text-slate-400">{ad.fiat_unit}</span>
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between border-t border-slate-800/60 pt-1.5">
-                          <span className="text-[10px] uppercase font-semibold text-slate-400">
-                            Saldo Disponible
-                          </span>
-                          <span className="text-sm font-bold text-emerald-400 tabular-nums font-mono">
-                            {fmtUsdt ? fmtUsdt(ad.surplus_amount) : ad.surplus_amount}{' '}
-                            <span className="text-[10px] font-normal text-slate-400">{ad.asset}</span>
-                          </span>
-                        </div>
+                        </span>
                       </div>
-
-                      {/* Bloque Derecho: Inteligencia de Competencia en Binance */}
-                      <div className="rounded-lg border border-slate-800/80 bg-slate-950/50 p-2.5 flex flex-col justify-between gap-1.5 text-[11px]">
-                        {boardInfo ? (
-                          <>
-                            <div className="flex items-center justify-between">
-                              <span className="text-slate-400 text-[10px]">
-                                Punta #1 ({boardInfo.matchedByBank && ad.trade_methods?.[0] ? ad.trade_methods[0] : 'General'}):
-                              </span>
-                              <span className="font-mono text-xs font-semibold text-white">
-                                {fmtRate ? fmtRate(boardInfo.bestBoardPrice) : boardInfo.bestBoardPrice} {ad.fiat_unit}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center justify-between border-t border-slate-800/60 pt-1">
-                              <span className="text-slate-400 text-[10px]">
-                                {boardInfo.rank === 1 ? 'Estado:' : 'Volumen delante:'}
-                              </span>
-                              <span className="font-mono text-[10px] text-slate-300">
-                                {boardInfo.rank === 1
-                                  ? 'Líder en pizarra'
-                                  : `${fmtUsdt ? fmtUsdt(boardInfo.aheadUsdt) : boardInfo.aheadUsdt} ${ad.asset}`}
-                              </span>
-                            </div>
-
-                            {boardInfo.rank > 1 && boardInfo.suggestedRank1Price != null && (
-                              <div className="flex items-center justify-between pt-1 border-t border-slate-800/60">
-                                <span
-                                  className="text-[10px] text-slate-400"
-                                  title="Precio sugerido para tomar #1"
-                                >
-                                  Precio para #1:
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) =>
-                                    handleCopySuggestedPrice(e, ad.adv_no, boardInfo.suggestedRank1Price)
-                                  }
-                                  className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300 cursor-pointer transition-colors"
-                                  title="Clic para copiar tasa sugerida"
-                                >
-                                  <span>{fmtRate ? fmtRate(boardInfo.suggestedRank1Price) : boardInfo.suggestedRank1Price}</span>
-                                  {copiedAdPriceId === ad.adv_no ? (
-                                    <Check className="h-3 w-3 text-emerald-400" />
-                                  ) : (
-                                    <Copy className="h-3 w-3 opacity-80" />
-                                  )}
-                                </button>
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <div className="flex items-center justify-center h-full text-slate-500 text-[10px]">
-                            Consultando competencia en Binance...
+                      {ad.init_amount > 0 && (
+                        <div className="space-y-0.5">
+                          <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                isBuy ? 'bg-emerald-500/80' : 'bg-rose-500/80'
+                              }`}
+                              style={{ width: `${Math.min(100, Math.max(0, fillPct))}%` }}
+                            />
                           </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Fila Inferior: Límites en Fiat y Métodos de Pago */}
-                    <div className="pt-2 border-t border-slate-800/60 flex items-center justify-between gap-3 text-[11px] text-slate-400">
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-slate-500 text-[10px]">Límites:</span>
-                        <span className="font-mono text-slate-300 tabular-nums text-[10px]">
-                          {fmtFiat ? fmtFiat(ad.min_fiat) : ad.min_fiat} - {fmtFiat ? fmtFiat(ad.max_fiat) : ad.max_fiat} {ad.fiat_unit}
-                        </span>
-                      </div>
-
-                      {ad.trade_methods && ad.trade_methods.length > 0 && (
-                        <div className="flex items-center gap-1.5 min-w-0 truncate justify-end">
-                          <span className="text-slate-500 text-[10px] shrink-0">Bancos:</span>
-                          <span className="truncate text-slate-300 font-medium text-[10px]" title={ad.trade_methods.join(', ')}>
-                            {ad.trade_methods.join(' · ')}
-                          </span>
+                          <div className="flex items-center justify-between text-[10px] text-slate-500 tabular-nums">
+                            <span>Consumido</span>
+                            <span>{fillPct.toFixed(1)}%</span>
+                          </div>
                         </div>
                       )}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
+
+                  {/* Bloque Derecho: Inteligencia de Competencia en Binance */}
+                  <div className="rounded-lg border border-slate-800/80 bg-slate-950/50 p-2.5 flex flex-col justify-between gap-1.5 text-[11px]">
+                    {!isOnline ? (
+                      <div className="flex items-center justify-center h-full text-slate-500 text-[11px] text-center px-2">
+                        Anuncio {ad.status_label.toLowerCase()} (fuera de pizarra pública)
+                      </div>
+                    ) : boardInfo ? (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400 text-[10px]">
+                            Punta #1 ({boardInfo.matchedByBank && ad.trade_methods?.[0] ? ad.trade_methods[0] : 'General'}):
+                          </span>
+                          <span className="text-xs font-semibold text-white tabular-nums">
+                            {fmtRate ? fmtRate(boardInfo.bestBoardPrice) : boardInfo.bestBoardPrice} {ad.fiat_unit}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between border-t border-slate-800/60 pt-1">
+                          <span className="text-slate-400 text-[10px]">
+                            {boardInfo.rank === 1 ? 'Posición:' : 'Volumen delante:'}
+                          </span>
+                          <span className="text-[10px] text-slate-300 tabular-nums">
+                            {boardInfo.rank === 1
+                              ? 'Líder en pizarra'
+                              : `${fmtUsdt ? fmtUsdt(boardInfo.aheadUsdt) : boardInfo.aheadUsdt} ${ad.asset}`}
+                          </span>
+                        </div>
+
+                        {boardInfo.rank > 1 && boardInfo.suggestedRank1Price != null && (
+                          <div className="flex items-center justify-between pt-1 border-t border-slate-800/60">
+                            <span className="text-[10px] text-slate-400">Precio para #1:</span>
+                            <button
+                              type="button"
+                              onClick={(e) =>
+                                handleCopySuggestedPrice(e, ad.adv_no, boardInfo.suggestedRank1Price)
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-300 tabular-nums cursor-pointer transition-colors"
+                              title="Clic para copiar tasa sugerida"
+                            >
+                              <span>
+                                {fmtRate ? fmtRate(boardInfo.suggestedRank1Price) : boardInfo.suggestedRank1Price}
+                              </span>
+                              {copiedAdPriceId === ad.adv_no ? (
+                                <Check className="h-3 w-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="h-3 w-3 opacity-80" />
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="flex items-center justify-center h-full text-slate-500 text-[10px] text-center px-2">
+                        Cambia la pizarra a {ad.asset}/{ad.fiat_unit} para comparar competencia
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Tira de Analítica del Anuncio (Cruce local con binance_orders.adv_no) */}
+                <div className="grid grid-cols-3 gap-2 rounded-lg border border-slate-800/70 bg-slate-950/40 px-2.5 py-2 text-[11px]">
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">Órdenes</span>
+                    <span className="font-semibold text-slate-200 tabular-nums">
+                      {stats.completed_orders || 0}
+                      <span className="text-slate-500 font-normal"> / {stats.total_orders || 0}</span>
+                    </span>
+                    {stats.in_progress_orders > 0 && (
+                      <span className="ml-1.5 text-[10px] text-amber-400 font-semibold">
+                        ({stats.in_progress_orders} activas)
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">Volumen Movido</span>
+                    <span className="font-semibold text-slate-200 tabular-nums">
+                      {fmtUsdt ? fmtUsdt(stats.total_crypto_volume || 0) : stats.total_crypto_volume || 0}{' '}
+                      <span className="text-[10px] text-slate-400 font-normal">{ad.asset}</span>
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] text-slate-500 block">Completación</span>
+                    <span className="font-semibold text-emerald-400 tabular-nums">
+                      {stats.total_orders > 0
+                        ? `${Number(stats.completion_rate || 0).toFixed(1)}%`
+                        : '-'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Fila Inferior: Límites, Métodos de Pago y Botón Detalle */}
+                <div className="pt-2 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <div className="flex flex-wrap items-center gap-3 min-w-0">
+                    <span className="tabular-nums text-[10px]">
+                      <span className="text-slate-500">Límites: </span>
+                      <span className="text-slate-300">
+                        {fmtFiat ? fmtFiat(ad.min_fiat) : ad.min_fiat} – {fmtFiat ? fmtFiat(ad.max_fiat) : ad.max_fiat} {ad.fiat_unit}
+                      </span>
+                    </span>
+                    {ad.trade_methods && ad.trade_methods.length > 0 && (
+                      <span
+                        className="truncate max-w-[200px] text-[10px] text-slate-300"
+                        title={ad.trade_methods.join(', ')}
+                      >
+                        <span className="text-slate-500">Bancos: </span>
+                        {ad.trade_methods.join(' · ')}
+                      </span>
+                    )}
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    icon={Eye}
+                    onClick={() => setSelectedAd(ad)}
+                  >
+                    Detalle
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
+
+      {/* Modal de Detalle Completo del Anuncio */}
+      <AdDetailsModal
+        ad={selectedAd}
+        isOpen={Boolean(selectedAd)}
+        onClose={() => setSelectedAd(null)}
+        boardInfo={selectedAd?.is_active && evaluateMyAdOnBoard ? evaluateMyAdOnBoard(selectedAd) : null}
+        fmtUsdt={fmtUsdt}
+        fmtFiat={fmtFiat}
+        fmtRate={fmtRate}
+      />
     </section>
   );
 }

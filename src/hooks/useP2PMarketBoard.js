@@ -574,14 +574,24 @@ export function useP2PMarketBoard({
     (ad) => {
       if (!ad || !marketData) return null;
 
+      // Solo comparar contra la pizarra si coincide el par cripto/fiat
+      const adAsset = String(ad.asset || '').toUpperCase();
+      const adFiat = String(ad.fiat_unit || '').toUpperCase();
+      const boardAsset = String(marketData.asset || '').toUpperCase();
+      const boardFiat = String(marketData.fiat || '').toUpperCase();
+      if (adAsset && boardAsset && adAsset !== boardAsset) return null;
+      if (adFiat && boardFiat && adFiat !== boardFiat) return null;
+
       const rawType = String(ad.adv_type || '').toUpperCase();
       const isBuyAd = rawType === 'COMPRA' || rawType === 'BUY';
+      const boardLabel = isBuyAd ? 'Pestaña Vender' : 'Pestaña Comprar';
 
       const rawBoardAds = isBuyAd ? marketData?.sell?.ads || [] : marketData?.buy?.ads || [];
       if (rawBoardAds.length === 0) return null;
 
       const adBanks = (ad.trade_methods || []).map((m) => String(m).toLowerCase());
       let boardAds = rawBoardAds;
+      let matchedByBank = false;
       if (adBanks.length > 0) {
         const filteredByBank = rawBoardAds.filter((bAd) => {
           const bMethods = [...(bAd.pay_methods || []), ...(bAd.pay_identifiers || [])].map((m) =>
@@ -591,6 +601,7 @@ export function useP2PMarketBoard({
         });
         if (filteredByBank.length > 0) {
           boardAds = filteredByBank;
+          matchedByBank = true;
         }
       }
 
@@ -613,6 +624,8 @@ export function useP2PMarketBoard({
       const aheadUsdt = aheadAds.reduce((s, bAd) => s + Number(bAd.available_qty || 0), 0);
       const bestBoardPrice = Number(boardAds[0]?.price || 0);
       const deltaVsBest = bestBoardPrice > 0 ? myPrice - bestBoardPrice : null;
+      const deltaPctVsBest =
+        bestBoardPrice > 0 && deltaVsBest != null ? (deltaVsBest / bestBoardPrice) * 100 : null;
 
       let suggestedRank1Price = null;
       if (bestBoardPrice > 0) {
@@ -626,10 +639,13 @@ export function useP2PMarketBoard({
 
       return {
         rank,
+        boardLabel,
+        matchedByBank,
         totalCompetitors: boardAds.length,
         aheadUsdt,
         bestBoardPrice,
         deltaVsBest,
+        deltaPctVsBest,
         suggestedRank1Price,
       };
     },

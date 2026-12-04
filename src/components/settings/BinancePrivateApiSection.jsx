@@ -331,7 +331,7 @@ export default function BinancePrivateApiSection({
                 Frecuencia de Polling en Segundo Plano
               </span>
               <span className="text-xs text-slate-400 mt-0.5 block">
-                Intervalo para refrescar órdenes (se acelera automáticamente a 10s si hay trades activos)
+                Carril rápido en segundo plano (se acelera automáticamente a 5s si hay trades activos)
               </span>
             </div>
           </div>
@@ -350,10 +350,10 @@ export default function BinancePrivateApiSection({
         <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-1">
           {[
             { label: 'Desactivado', val: 0, desc: 'Solo manual' },
-            { label: '15 seg', val: 15, desc: 'Rápido' },
+            { label: '8 seg', val: 8, desc: 'En vivo' },
+            { label: '15 seg', val: 15, desc: 'Recomendado' },
             { label: '30 seg', val: 30, desc: 'Activo' },
-            { label: '60 seg', val: 60, desc: 'Recomendado' },
-            { label: '2 min', val: 120, desc: 'Bajo consumo' },
+            { label: '60 seg', val: 60, desc: 'Balanceado' },
             { label: '5 min', val: 300, desc: 'Reposo' },
           ].map((opt) => (
             <button

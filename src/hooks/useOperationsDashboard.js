@@ -78,21 +78,18 @@ export function useOperationsDashboard({
         if (selectedAsset !== 'ALL') queryParams.asset = selectedAsset;
         if (fiatCurrency !== 'ALL') queryParams.fiat_currency = fiatCurrency;
 
-        const [json, myAdsResult, bankInvResult, fundingWalletResult] = await Promise.allSettled([
+        const [json, bankInvResult, fundingWalletResult] = await Promise.allSettled([
           operationsApi.getOperations(queryParams),
-          binanceApi.getMyAds(),
           bankInventoryApi.getInventory(),
           binanceApi.getFundingWallet(),
         ]);
 
         const opsData = json.status === 'fulfilled' ? json.value : {};
-        const myAds = myAdsResult.status === 'fulfilled' ? (myAdsResult.value || []) : [];
         const bankInventory = bankInvResult.status === 'fulfilled' ? bankInvResult.value : null;
         const fundingWallet = fundingWalletResult.status === 'fulfilled' ? fundingWalletResult.value : null;
 
         const mergedData = {
           ...opsData,
-          my_ads: myAds,
           bank_inventory: bankInventory,
           funding_wallet: fundingWallet,
         };
